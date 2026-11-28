@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cryptomonitor import cycle_report
+from cryptomonitor import cycle_report, reversal_report
 from cryptomonitor.lib import fmt_idr, fmt_number, fmt_pct, fmt_px, fmt_usd, fmt_win
 
 V1_PRIOR = [
@@ -57,6 +57,10 @@ def render(bundle: dict) -> str:
         lines.append("")
         lines.extend(summary)
         lines.append("")
+    if bundle.get("reversal"):
+        lines.append("## Analisa Reversal & Peta Zona Beli Terbaik (v4)")
+        lines.append("")
+        lines.extend(reversal_report.live_lines(bundle))
     lines.append("## Skor beli hari ini (v2)")
     lines.append("")
     lines.extend(_live_section(bundle))
@@ -73,6 +77,11 @@ def render(bundle: dict) -> str:
         lines.append("## Aturan lapisan siklus (sisi jual)")
         lines.append("")
         lines.extend(cycle_report.rules_lines(bundle["cfg"]))
+        lines.append("")
+    if bundle.get("reversal"):
+        lines.append("## Aturan lapisan reversal & zona beli (v4)")
+        lines.append("")
+        lines.extend(reversal_report.rules_lines(bundle["cfg"]))
         lines.append("")
     lines.append("## Temuan v1 yang jadi alasan (bukan hitungan ulang)")
     lines.append("")
@@ -116,6 +125,9 @@ def render(bundle: dict) -> str:
             lines.append("")
             continue
         lines.extend(_asset_section(asset, block, bundle["cfg"]))
+        rev_block = (bundle.get("reversal") or {}).get(asset)
+        if rev_block:
+            lines.extend(reversal_report.backtest_lines(asset, rev_block))
         cyc_block = (bundle.get("cycle") or {}).get(asset)
         if cyc_block:
             lines.extend(cycle_report.asset_lines(asset, cyc_block, bundle["cfg"]))
@@ -470,12 +482,20 @@ def _multiple(sim: dict) -> str:
 
 
 def console_summary(bundle: dict) -> str:
+    from cryptomonitor.reversal import PHASES
+
     lines = [render_live_plain(bundle), ""]
+    rev = bundle.get("reversal") or {}
     for asset, block in (bundle.get("cycle") or {}).items():
         heat = block["heat"]
+        rev_b = rev.get(asset)
+        rev_txt = ""
+        if rev_b:
+            sc = rev_b["score"]
+            rev_txt = f" | fase={PHASES[sc.phase]} rev={sc.score}/{sc.max_score}"
         lines.append(
             f"{asset} zona={cycle_report.ZONES[block['zone']]} panas={heat.score}/{cycle_report.heat_max(asset, bundle['cfg'])} "
-            f"value={block['value'].score}/4 jual={fmt_number(heat.sell_fraction * 100, 0)}%"
+            f"value={block['value'].score}/4 jual={fmt_number(heat.sell_fraction * 100, 0)}%{rev_txt}"
         )
     lines.append("")
     for asset in ("BTC", "HYPE"):

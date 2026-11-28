@@ -207,3 +207,23 @@ def parse_binance_klines(payload: list) -> list[tuple[date, float]]:
         day = datetime.fromtimestamp(open_ms / 1000, timezone.utc).date()
         out.append((day, close))
     return out
+
+
+def parse_binance_klines_ohlcv(payload: list) -> list[tuple[date, float, float, float, float, float]]:
+    """Return (day, open, high, low, close, volume) dari payload klines Binance."""
+    out: list[tuple[date, float, float, float, float, float]] = []
+    for candle in payload:
+        open_ms = int(candle[0])
+        day = datetime.fromtimestamp(open_ms / 1000, timezone.utc).date()
+        out.append(
+            (
+                day,
+                float(candle[1]),
+                float(candle[2]),
+                float(candle[3]),
+                float(candle[4]),
+                float(candle[5]),
+            )
+        )
+    return out
+

@@ -4,12 +4,13 @@ Catatan DCA gue (Andreas). Tiap 14 hari gue tetap beli, skor cuma ngatur pengali
 
 HYPE punya bendera invalidation: kalau daily close di bawah $60, tranche HYPE hari itu nol. Besoknya kalau nutup lagi di atas $60, belinya boleh nyala lagi.
 
-Ada dua lapis:
+Ada tiga lapis:
 
 - **Skor v2 (beli).** Ngatur pengali tranche. Aturannya dikunci, nggak berubah.
 - **Lapisan siklus (jual + konteks value).** Skor panas nentuin kapan mulai jual bertahap, skor value nunjukin seberapa dalam harga sudah murah. Lapisan ini nggak nyentuh tranche v2.
+- **Lapisan reversal & zona beli (v4).** Membedakan fase *pisau jatuh* dari *base-building / reversal awal* (kompresi volatilitas + reclaim 20DMA di atas value struktural), mengelompokkan level support + rak volume OHLCV menjadi **zona konfluensi beli**, dan menerjemahkan tranche v2 menjadi rencana eksekusi market vs limit ladder. Juga nggak mengubah pengali tranche v2.
 
-Keluarannya `report.md` (angka dan bukti) dan `dashboard.html` (grafik harga dengan pita zona, buka langsung di browser).
+Keluarannya `report.md` (angka, zona, dan bukti MAE/MFE) dan `dashboard.html` (workstation grafik interaktif dengan overlay zona beli, sub-panel kompresi volatilitas, kalkulator limit ladder, dan tabel bukti empiris — buka langsung di browser tanpa server).
 
 ## Pasang
 
@@ -25,14 +26,15 @@ pytest
 ## Jalanin
 
 ```bash
-python -m cryptomonitor fetch      # tarik data ke data/monitor.db
-python -m cryptomonitor backtest   # hitung ulang, tulis report.md + dashboard.html
+python -m cryptomonitor fetch      # tarik data (+OHLCV, arsip funding di-cache per bulan) ke data/monitor.db
+python -m cryptomonitor backtest   # hitung ulang v1/v2/siklus/reversal, tulis report.md + dashboard.html
 python -m cryptomonitor score      # skor hari ini, sekalian segarkan laporan
+python -m cryptomonitor zones      # cetak cepat fase reversal, peta zona beli konfluensi, dan rencana limit ladder
 python -m cryptomonitor all        # fetch + backtest + skor
 ./run.sh
 ```
 
-Ambang ada di `config.toml`. Jangan digeser cuma biar tabelnya hijau. Kalau lo ubah, `tests/test_signals.py` yang ngunci angka itu harus diubah juga, dan laporan wajib bilang aturannya beda.
+Ambang ada di `config.toml`. Jangan digeser cuma biar tabelnya hijau. Kalau lo ubah, tes yang ngunci angka itu (`tests/test_signals.py`, `tests/test_cycle.py`, `tests/test_reversal.py`) harus diubah juga, dan laporan wajib bilang aturannya beda.
 
 ## Skor v2, singkat
 
@@ -70,6 +72,21 @@ Yang perlu lo tahu sebelum makai sisi jual:
 - HYPE cuma punya satu siklus. Angkanya ilustrasi.
 
 Detail dan tabelnya di `report.md`. Ambang ada di `[cycle]` di `config.toml`, dikunci `tests/test_cycle.py`.
+
+## Lapisan reversal & zona beli terbaik (v4), singkat
+
+Drawdown sendirian mengukur jarak dari puncak, belum mengukur apakah tekanan jual sudah reda. Lapisan v4 memisahkan:
+
+- **Pilar Value Struktural (DI MANA reversal biasanya terjadi):**
+  - BTC (maks 4): drawdown ≥ 25%, drawdown ≥ 50%, dekat/di bawah 200WMA (≤ 1,05x), MVRV ≤ persentil 15 (4 thn) atau < 1.
+  - HYPE (maks 3, eksperimental): drawdown ≥ 25%, drawdown ≥ 50%, Mayer < 0,85 atau P/E ≤ persentil 25.
+- **Pilar Kelelahan / Infleksi (KAPAN pisau jatuh berhenti — aktif hanya jika drawdown ≥ 25%):**
+  - Kompresi volatilitas (+1): vol 20H < 0,75x vol 60H (gejolak jual mereda, pasar membangun lantai).
+  - Infleksi (+1): harga merebut kembali 20DMA setelah berada di bawahnya ≥ 10 dari 14 hari terakhir, atau funding 7H negatif.
+- **Peta Zona Konfluensi & Limit Ladder:** Menggabungkan level valuasi, siklus, rak volume tinggi 1 tahun (High-Volume Nodes dari OHLCV), dan swing low historis menjadi pita harga, lalu menyusun split eksekusi market vs limit order sesuai fase (`REVERSAL AWAL`, `BASE-BUILDING`, `VALUE DALAM — MASIH GEJOLAK`, `KOREKSI — PISAU JATUH`).
+- **Jebakan TA yang ikut diuji transparan:** Daily RSI(14) < 30, Bullish RSI Divergence, dan Mayer ≤ persentil 15 ikut ditampilkan di tabel MAE/MFE supaya kelihatan jelas bahwa ketiganya sering kalah dan memperdalam MAE di luar sampel.
+
+Ambang ada di `[reversal]` di `config.toml`, dikunci `tests/test_reversal.py`.
 
 ## Data
 

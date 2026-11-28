@@ -28,10 +28,16 @@ from cryptomonitor.lib import (
     load_funding_daily,
     load_fx,
     load_metric,
+    load_ohlcv,
+    load_open_interest,
     load_prices,
+    load_stables,
     today_utc,
 )
 from cryptomonitor.report import console_summary, render
+from cryptomonitor.reversal import build_dca_plan, build_reversal, entry_zones, reversal_score
+from cryptomonitor.reversal_backtest import analyze_reversal
+from cryptomonitor.reversal_report import console_zones
 from cryptomonitor.signals import build_features, score_v1, score_v2, tranche_idr
 
 
@@ -84,6 +90,69 @@ def build_cycle_bundle(conn, cfg: dict) -> dict:
             "clock": cycle_clock(live_points) if asset == "BTC" else [],
             "bt": analyze_cycle(points, cfg, starts),
             "points": live_points,
+            "closed_points": points,
+        }
+    return out
+
+
+def build_reversal_bundle(
+    conn,
+    cfg: dict,
+    cycle: dict,
+    live: dict,
+    fx: dict[date, float],
+    fx_stamps: list[date],
+) -> dict:
+    stables = load_stables(conn)
+    out = {}
+    for asset in ("BTC", "HYPE"):
+        cyc_block = cycle.get(asset)
+        if not cyc_block:
+            continue
+        ohlcv = load_ohlcv(conn, asset)
+        funding = load_funding_daily(conn, asset)
+        oi = load_open_interest(conn, asset)
+        live_pts = build_reversal(
+            cyc_block["points"],
+            cfg,
+            ohlcv=ohlcv,
+            funding_daily=funding,
+            open_interest=oi,
+            stables=stables,
+        )
+        closed_pts = build_reversal(
+            cyc_block["closed_points"],
+            cfg,
+            ohlcv=ohlcv,
+            funding_daily=funding,
+            open_interest=oi,
+            stables=stables,
+        )
+        if not live_pts:
+            continue
+        point = live_pts[-1]
+        sc = reversal_score(point, cfg)
+        zones = entry_zones(live_pts, cfg)
+        snap = live.get(asset)
+        tranche = 0.0 if snap is None else float(snap["tranche"])
+        invalidated = False if snap is None else bool(snap["v2"].invalidated)
+        rate = _fx_rate(fx, fx_stamps, point.day)
+        plan = build_dca_plan(
+            point,
+            sc,
+            zones,
+            tranche_idr=tranche,
+            fx_rate=rate,
+            invalidated=invalidated,
+            cfg=cfg,
+        )
+        out[asset] = {
+            "point": point,
+            "score": sc,
+            "zones": zones,
+            "plan": plan,
+            "bt": analyze_reversal(closed_pts, cfg),
+            "points": live_pts,
         }
     return out
 
@@ -156,12 +225,15 @@ def build_bundle(conn, cfg: dict) -> dict:
         "cg_note": _cg_note(conn, live),
         "fetched_at": get_meta(conn, "fetched_at"),
     }
+    cycle = build_cycle_bundle(conn, cfg)
+    reversal = build_reversal_bundle(conn, cfg, cycle, live, fx, fx_stamps)
     return {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "cfg": cfg,
         "live": live,
         "assets": assets,
-        "cycle": build_cycle_bundle(conn, cfg),
+        "cycle": cycle,
+        "reversal": reversal,
         "context": context,
         "notes": latest_fetch_notes(conn),
     }
@@ -206,4 +278,20 @@ def publish(db_path: Path, cfg: dict, report_path: Path) -> int:
     dash_path.write_text(render_dashboard(bundle), encoding="utf-8")
     print(console_summary(bundle))
     print(f"laporan ditulis ke {report_path}, grafik ke {dash_path}")
+    return 0
+
+
+def print_zones(db_path: Path, cfg: dict) -> int:
+    if not Path(db_path).exists():
+        print("DB belum ada. Jalankan dulu: python -m cryptomonitor fetch")
+        return 1
+    conn = connect(db_path)
+    try:
+        bundle = build_bundle(conn, cfg)
+    finally:
+        conn.close()
+    if not bundle.get("reversal"):
+        print("Data belum cukup untuk analisa zona reversal.")
+        return 1
+    print(console_zones(bundle))
     return 0
