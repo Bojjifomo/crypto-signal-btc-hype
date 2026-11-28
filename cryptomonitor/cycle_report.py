@@ -85,19 +85,35 @@ def summary_lines(bundle: dict) -> list[str]:
         frac = cycle[asset]["heat"].sell_fraction
         return "**0%**, tahan" if frac <= 0 else f"**{_frac(frac)}** dari koin yang dipegang"
 
+    rev = bundle.get("reversal") or {}
+    from cryptomonitor.reversal import PHASES
+
     lines = [
         "| | " + " | ".join(assets) + " |",
         "| --- | " + " | ".join("---" for _ in assets) + " |",
         row("Harga", lambda a: fmt_px(cycle[a]["point"].close) + (" (candle belum tutup)" if cycle[a]["partial"] else "")),
         row("Zona siklus", lambda a: f"**{ZONES[cycle[a]['zone']]}**"),
-        row("Beli, per tranche 14 hari (v2)", buy),
-        row("Jual, per tranche 14 hari", sell),
-        row("Skor panas", lambda a: f"{cycle[a]['heat'].score} dari {heat_max(a, cfg)}"),
-        row("Skor value", lambda a: f"{cycle[a]['value'].score} dari 4"),
-        row("Level terdekat di atas", lambda a: _level_cell(_nearest(cycle[a]["levels"], cycle[a]["point"].close)[1], cycle[a]["point"].close)),
-        row("Level terdekat di bawah", lambda a: _level_cell(_nearest(cycle[a]["levels"], cycle[a]["point"].close)[0], cycle[a]["point"].close)),
-        "",
     ]
+    if all(a in rev for a in assets):
+        lines.append(row("Fase reversal (v4)", lambda a: f"**{PHASES[rev[a]['score'].phase]}**"))
+        lines.append(
+            row(
+                "Skor reversal",
+                lambda a: f"**{rev[a]['score'].score} dari {rev[a]['score'].max_score}** "
+                f"(value {rev[a]['score'].value_score}, reda {rev[a]['score'].exhaustion_score})",
+            )
+        )
+    lines.extend(
+        [
+            row("Beli, per tranche 14 hari (v2)", buy),
+            row("Jual, per tranche 14 hari", sell),
+            row("Skor panas", lambda a: f"{cycle[a]['heat'].score} dari {heat_max(a, cfg)}"),
+            row("Skor value", lambda a: f"{cycle[a]['value'].score} dari 4"),
+            row("Level terdekat di atas", lambda a: _level_cell(_nearest(cycle[a]["levels"], cycle[a]["point"].close)[1], cycle[a]["point"].close)),
+            row("Level terdekat di bawah", lambda a: _level_cell(_nearest(cycle[a]["levels"], cycle[a]["point"].close)[0], cycle[a]["point"].close)),
+            "",
+        ]
+    )
     for asset in assets:
         lines.append(f"- **{asset}:** {ZONE_TEXT[cycle[asset]['zone']]}")
     lines.append("")

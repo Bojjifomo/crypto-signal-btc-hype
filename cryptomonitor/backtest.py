@@ -64,25 +64,7 @@ def forward_return(
     origin: date,
     horizon: int,
 ) -> float | None:
-    if origin not in _pos(days, origin):
-        return None
-    target = origin + timedelta(days=horizon)
-    # bisect
-    lo, hi = 0, len(days)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if days[mid] < target:
-            lo = mid + 1
-        else:
-            hi = mid
-    if lo >= len(days):
-        return None
-    if (days[lo] - target).days > 7:
-        return None
-    j = _pos(days, origin)[origin]
-    if closes[j] <= 0:
-        return None
-    return closes[lo] / closes[j] - 1.0
+    return _forward_cached(days, closes, _pos(days, origin), origin, horizon)
 
 
 def _pos(days: list[date], origin: date) -> dict[date, int]:

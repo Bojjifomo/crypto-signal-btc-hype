@@ -137,6 +137,38 @@ mayer_hot = 2.0
 # Riwayatnya belum 2 tahun, tabel HYPE dibaca di 90 hari.
 primary_horizon = 90
 
+[reversal]
+# Lapisan reversal & zona beli (v4): analisa KAPAN tekanan jual mulai reda dan
+# DI HARGA MANA probabilitas reversal historisnya tinggi (rasio MFE / |MAE|).
+# Tidak mengubah tranche v2 yang dikunci, hanya membantu eksekusi (market vs limit
+# ladder) dan membedakan pisau jatuh dari fase base-building / reversal awal.
+# Ambang angka bulat yang dikunci di tests/test_reversal.py::test_reversal_rules_locked.
+start = "2013-01-01"
+forward_days = [90, 180, 365]
+btc_primary_horizon = 180
+hype_primary_horizon = 90
+btc_bounce_target = 0.20
+hype_bounce_target = 0.25
+# Struktural value (DI MANA reversal biasanya terjadi)
+btc_wma_buffer = 1.05
+btc_mvrv_pct_cheap = 0.15
+hype_mayer_cheap = 0.85
+hype_pe_pct_cheap = 0.25
+# Exhaustion & infleksi (KAPAN pisau jatuh berhenti & mulai berbalik)
+vol_short_days = 20
+vol_long_days = 60
+vol_compress_ratio = 0.75
+reclaim_sma_days = 20
+reclaim_lookback_days = 14
+reclaim_min_below_days = 10
+rsi_days = 14
+oi_flush_days = 30
+oi_flush_threshold = 0.20
+# Clustering zona support / konfluensi (jarak maks antar level dalam satu zona)
+zone_cluster_pct = 0.06
+volume_profile_days = 365
+volume_profile_bins = 28
+
 [sources]
 binance_vision_klines = "https://data-api.binance.vision/api/v3/klines"
 binance_funding_monthly = "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-{ym}.zip"

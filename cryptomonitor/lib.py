@@ -24,6 +24,17 @@ CREATE TABLE IF NOT EXISTS prices (
     source TEXT NOT NULL,
     PRIMARY KEY (asset, date)
 );
+CREATE TABLE IF NOT EXISTS ohlcv (
+    asset TEXT NOT NULL,
+    date TEXT NOT NULL,
+    open REAL NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
+    close REAL NOT NULL,
+    volume REAL NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (asset, date)
+);
 CREATE TABLE IF NOT EXISTS funding (
     asset TEXT NOT NULL,
     ts INTEGER NOT NULL,
@@ -189,6 +200,24 @@ def upsert_prices(conn: sqlite3.Connection, rows: list[tuple]) -> None:
     )
 
 
+def upsert_ohlcv(conn: sqlite3.Connection, rows: list[tuple]) -> None:
+    # rows: asset, date, open, high, low, close, volume, source
+    conn.executemany(
+        """
+        INSERT INTO ohlcv(asset, date, open, high, low, close, volume, source)
+        VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(asset, date) DO UPDATE SET
+            open=excluded.open,
+            high=excluded.high,
+            low=excluded.low,
+            close=excluded.close,
+            volume=excluded.volume,
+            source=excluded.source
+        """,
+        rows,
+    )
+
+
 def upsert_funding(conn: sqlite3.Connection, rows: list[tuple]) -> None:
     # rows: asset, ts, rate, source. Binance menang kalau tabrakan dengan OKX.
     conn.executemany(
@@ -209,6 +238,37 @@ def load_prices(conn: sqlite3.Connection, asset: str) -> list[tuple[date, float]
         (asset,),
     ).fetchall()
     return [(date.fromisoformat(r["date"]), float(r["close"])) for r in rows]
+
+
+def load_ohlcv(conn: sqlite3.Connection, asset: str) -> dict[date, tuple[float, float, float, float, float]]:
+    """Return {date: (open, high, low, close, volume)}."""
+    rows = conn.execute(
+        "SELECT date, open, high, low, close, volume FROM ohlcv WHERE asset=? ORDER BY date",
+        (asset,),
+    ).fetchall()
+    return {
+        date.fromisoformat(r["date"]): (
+            float(r["open"]),
+            float(r["high"]),
+            float(r["low"]),
+            float(r["close"]),
+            float(r["volume"]),
+        )
+        for r in rows
+    }
+
+
+def load_open_interest(conn: sqlite3.Connection, asset: str) -> dict[date, float]:
+    rows = conn.execute(
+        "SELECT date, oi_usd FROM open_interest WHERE asset=? AND oi_usd IS NOT NULL ORDER BY date",
+        (asset,),
+    ).fetchall()
+    return {date.fromisoformat(r["date"]): float(r["oi_usd"]) for r in rows}
+
+
+def load_stables(conn: sqlite3.Connection) -> dict[date, float]:
+    rows = conn.execute("SELECT date, supply_usd FROM stablecoin_supply ORDER BY date").fetchall()
+    return {date.fromisoformat(r["date"]): float(r["supply_usd"]) for r in rows}
 
 
 def load_funding_daily(conn: sqlite3.Connection, asset: str) -> dict[date, float]:

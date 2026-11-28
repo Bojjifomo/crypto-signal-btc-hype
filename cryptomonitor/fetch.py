@@ -9,6 +9,7 @@ nolak, CSV firsthandbitcoin yang total hariannya cocok sama Farside.
 from __future__ import annotations
 
 import json
+import time
 import traceback
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -24,13 +25,14 @@ from cryptomonitor.lib import (
     today_utc,
     upsert_funding,
     upsert_metrics,
+    upsert_ohlcv,
     upsert_prices,
     utc_date_from_ms,
     utc_date_from_s,
 )
 from cryptomonitor.parse import (
     parse_binance_funding_zip,
-    parse_binance_klines,
+    parse_binance_klines_ohlcv,
     parse_etf_csv,
     parse_farside_html,
 )
@@ -55,6 +57,7 @@ def fetch_btc_prices(conn, cfg, notes: list[str]) -> int:
     url = cfg["sources"]["binance_vision_klines"]
     start = 1502928000000  # 2017-08-17
     rows: list[tuple] = []
+    ohlcv_rows: list[tuple] = []
     pages = 0
     while pages < 20:
         payload = http_json(
@@ -62,11 +65,13 @@ def fetch_btc_prices(conn, cfg, notes: list[str]) -> int:
             headers=_ua(cfg),
             timeout=40,
         )
-        parsed = parse_binance_klines(payload)
+        parsed = parse_binance_klines_ohlcv(payload)
         if not parsed:
             break
-        for day, close in parsed:
-            rows.append(("BTC", day.isoformat(), close, "binance-vision"))
+        for day, op, hi, lo, close, vol in parsed:
+            iso = day.isoformat()
+            rows.append(("BTC", iso, close, "binance-vision"))
+            ohlcv_rows.append(("BTC", iso, op, hi, lo, close, vol, "binance-vision"))
         last_open = int(payload[-1][0])
         nxt = last_open + 1
         pages += 1
@@ -74,17 +79,36 @@ def fetch_btc_prices(conn, cfg, notes: list[str]) -> int:
             break
         start = nxt
     upsert_prices(conn, rows)
-    log_fetch(conn, "btc_price", True, f"rows={len(rows)} pages={pages} source=binance-vision")
+    upsert_ohlcv(conn, ohlcv_rows)
+    log_fetch(conn, "btc_price", True, f"rows={len(rows)} ohlcv={len(ohlcv_rows)} pages={pages} source=binance-vision")
     notes.append(
-        f"Harga BTC harian: {len(rows)} bar dari data-api.binance.vision "
+        f"Harga BTC harian (+OHLCV): {len(rows)} bar dari data-api.binance.vision "
         "(api.binance.com kena HTTP 451 di region mesin ini, jadi yang kepake mirror data publiknya)."
     )
     return len(rows)
 
 
+def _cached_binance_months(conn) -> set[str]:
+    """Bulan yang sudah lengkap (>= 75 print 8-jaman) di DB, nggak perlu diunduh ulang tiap hari."""
+    rows = conn.execute(
+        """
+        SELECT strftime('%Y-%m', ts / 1000, 'unixepoch') AS ym, COUNT(*) AS n
+        FROM funding
+        WHERE asset='BTC' AND source='binance'
+        GROUP BY ym
+        HAVING n >= 75
+        """
+    ).fetchall()
+    return {row["ym"] for row in rows if row["ym"]}
+
+
 def fetch_btc_funding(conn, cfg, notes: list[str]) -> int:
     today = today_utc()
-    months = _month_list((2020, 1), (today.year, today.month))
+    all_months = _month_list((2020, 1), (today.year, today.month))
+    # Selalu cek ulang 2 bulan terakhir; bulan lama yang sudah lengkap di DB dilewati.
+    recent = set(all_months[-2:])
+    cached = _cached_binance_months(conn) - recent
+    to_fetch = [ym for ym in all_months if ym not in cached]
     template = cfg["sources"]["binance_funding_monthly"]
     headers = _ua(cfg)
 
@@ -100,26 +124,35 @@ def fetch_btc_funding(conn, cfg, notes: list[str]) -> int:
 
     prints: list[tuple[int, float]] = []
     missing = 0
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for part in pool.map(one, months):
-            if not part:
-                missing += 1
-            prints.extend(part)
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for part in pool.map(one, to_fetch):
+                if not part:
+                    missing += 1
+                prints.extend(part)
     rows = [("BTC", ts, rate, "binance") for ts, rate in prints]
-    upsert_funding(conn, rows)
-    last_ms = max((ts for ts, _ in prints), default=0)
+    if rows:
+        upsert_funding(conn, rows)
+    row_max = conn.execute(
+        "SELECT MAX(ts) AS mx, COUNT(*) AS n FROM funding WHERE asset='BTC' AND source='binance'"
+    ).fetchone()
+    last_ms = int(row_max["mx"] or 0)
+    total_binance = int(row_max["n"] or 0)
     okx_rows = _okx_funding_after(cfg, last_ms)
     upsert_funding(conn, [("BTC", ts, rate, "okx") for ts, rate in okx_rows])
-    detail = f"binance_prints={len(prints)} missing_months={missing} okx_gap={len(okx_rows)}"
-    log_fetch(conn, "btc_funding", bool(prints or okx_rows), detail)
+    detail = (
+        f"binance_total={total_binance} fetched_months={len(to_fetch)} cached_months={len(cached)} "
+        f"missing_months={missing} okx_gap={len(okx_rows)}"
+    )
+    log_fetch(conn, "btc_funding", bool(total_binance or okx_rows), detail)
     if last_ms:
         last_day = utc_date_from_ms(last_ms).isoformat()
     else:
         last_day = "—"
     notes.append(
-        f"Funding BTC: {len(prints)} print Binance (arsip bulanan, kosong {missing} bulan) "
-        f"sampai {last_day}, ditambah {len(okx_rows)} print OKX buat nutup bulan yang arsipnya belum terbit. "
-        "REST futures Binance (fapi) 451."
+        f"Funding BTC: {total_binance} print Binance (arsip bulanan, unduh {len(to_fetch)} bulan baru/terakhir, "
+        f"cache {len(cached)} bulan, kosong {missing}) sampai {last_day}, ditambah {len(okx_rows)} print OKX "
+        "buat nutup bulan yang arsipnya belum terbit. REST futures Binance (fapi) 451."
     )
     return len(prints) + len(okx_rows)
 
@@ -167,13 +200,33 @@ def fetch_hype(conn, cfg, notes: list[str]) -> tuple[int, int]:
     if not isinstance(candles, list):
         raise RuntimeError(f"candle HYPE aneh: {str(candles)[:180]}")
     price_rows = []
+    ohlcv_rows = []
     for candle in candles:
-        day = utc_date_from_ms(int(candle["t"]))
-        price_rows.append(("HYPE", day.isoformat(), float(candle["c"]), "hyperliquid"))
+        day = utc_date_from_ms(int(candle["t"])).isoformat()
+        close = float(candle["c"])
+        price_rows.append(("HYPE", day, close, "hyperliquid"))
+        ohlcv_rows.append(
+            (
+                "HYPE",
+                day,
+                float(candle.get("o", close)),
+                float(candle.get("h", close)),
+                float(candle.get("l", close)),
+                close,
+                float(candle.get("v", 0.0)),
+                "hyperliquid",
+            )
+        )
     upsert_prices(conn, price_rows)
+    upsert_ohlcv(conn, ohlcv_rows)
 
     funding_rows: list[tuple] = []
-    start = 1700000000000
+    row_max = conn.execute(
+        "SELECT MAX(ts) AS mx FROM funding WHERE asset='HYPE' AND source='hyperliquid'"
+    ).fetchone()
+    latest_ts = int(row_max["mx"] or 0)
+    # Tarik inkremental (mundur 2 hari untuk safety overlap); kalau DB kosong tarik penuh dari awal.
+    start = max(1700000000000, latest_ts - 2 * 86_400_000) if latest_ts else 1700000000000
     pages = 0
     while pages < 80:
         data = http_post_json(
@@ -193,6 +246,7 @@ def fetch_hype(conn, cfg, notes: list[str]) -> tuple[int, int]:
         if len(data) < 500 or last <= start:
             break
         start = last + 1
+        time.sleep(0.15)
     upsert_funding(conn, funding_rows)
 
     ctx = http_post_json(url, {"type": "metaAndAssetCtxs"}, headers=_ua(cfg), timeout=40)
