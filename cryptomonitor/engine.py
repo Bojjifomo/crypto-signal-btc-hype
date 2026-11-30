@@ -24,6 +24,7 @@ from cryptomonitor.lib import (
     latest_fetch_notes,
     load_etf,
     load_fear_greed,
+    load_fetch_health,
     load_funding_apr,
     load_funding_daily,
     load_fx,
@@ -37,7 +38,7 @@ from cryptomonitor.lib import (
 from cryptomonitor.report import console_summary, render
 from cryptomonitor.reversal import build_dca_plan, build_reversal, entry_zones, reversal_score
 from cryptomonitor.reversal_backtest import analyze_reversal
-from cryptomonitor.reversal_report import console_zones
+from cryptomonitor.reversal_report import console_health, console_zones
 from cryptomonitor.signals import build_features, score_v1, score_v2, tranche_idr
 
 
@@ -227,13 +228,16 @@ def build_bundle(conn, cfg: dict) -> dict:
     }
     cycle = build_cycle_bundle(conn, cfg)
     reversal = build_reversal_bundle(conn, cfg, cycle, live, fx, fx_stamps)
+    now_utc = datetime.now(timezone.utc)
     return {
-        "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "generated": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_iso": now_utc.isoformat(timespec="seconds"),
         "cfg": cfg,
         "live": live,
         "assets": assets,
         "cycle": cycle,
         "reversal": reversal,
+        "health": load_fetch_health(conn),
         "context": context,
         "notes": latest_fetch_notes(conn),
     }
@@ -295,3 +299,21 @@ def print_zones(db_path: Path, cfg: dict) -> int:
         return 1
     print(console_zones(bundle))
     return 0
+
+
+def print_health(db_path: Path) -> int:
+    if not Path(db_path).exists():
+        print("DB belum ada. Jalankan dulu: python -m cryptomonitor fetch")
+        return 1
+    conn = connect(db_path)
+    try:
+        health = load_fetch_health(conn)
+        latest_prices: dict[str, str | None] = {}
+        for asset in ("BTC", "HYPE"):
+            row = conn.execute("SELECT MAX(date) AS d FROM prices WHERE asset=?", (asset,)).fetchone()
+            latest_prices[asset] = None if row is None else row["d"]
+    finally:
+        conn.close()
+    text, ok = console_health(health, latest_prices)
+    print(text)
+    return 0 if ok else 1

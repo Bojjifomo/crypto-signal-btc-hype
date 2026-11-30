@@ -51,14 +51,21 @@ def render(bundle: dict) -> str:
         "Ambang nggak digeser setelah angkanya keluar. Kalau hasil v2 jelek, ya gue tulis jelek."
     )
     lines.append("")
-    summary = cycle_report.summary_lines(bundle)
-    if summary:
-        lines.append("## Ringkasan: hari ini ngapain")
+    unified = reversal_report.unified_table_lines(bundle)
+    if unified:
+        lines.append("## 1 Tabel Analisa Utama (BTC vs HYPE)")
         lines.append("")
-        lines.extend(summary)
+        lines.extend(unified)
         lines.append("")
+    else:
+        summary = cycle_report.summary_lines(bundle)
+        if summary:
+            lines.append("## Ringkasan: hari ini ngapain")
+            lines.append("")
+            lines.extend(summary)
+            lines.append("")
     if bundle.get("reversal"):
-        lines.append("## Analisa Reversal & Peta Zona Beli Terbaik (v4)")
+        lines.append("## Detail Reversal & Peta Zona Beli (v4)")
         lines.append("")
         lines.extend(reversal_report.live_lines(bundle))
     lines.append("## Skor beli hari ini (v2)")

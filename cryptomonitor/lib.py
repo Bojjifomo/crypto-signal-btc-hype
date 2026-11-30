@@ -360,6 +360,44 @@ def latest_fetch_notes(conn: sqlite3.Connection) -> list[str]:
     return [str(item) for item in data]
 
 
+def load_fetch_health(conn: sqlite3.Connection) -> dict:
+    """Status fetch terakhir per sumber + timestamp terakhir buat cek update harian."""
+    rows = conn.execute(
+        """
+        SELECT f.source, f.ok, f.ts, f.detail
+        FROM fetch_log f
+        INNER JOIN (
+            SELECT source, MAX(id) AS max_id FROM fetch_log GROUP BY source
+        ) latest ON f.id = latest.max_id
+        ORDER BY f.source
+        """
+    ).fetchall()
+    sources = [
+        {"source": r["source"], "ok": bool(r["ok"]), "ts": r["ts"], "detail": r["detail"] or ""}
+        for r in rows
+    ]
+    fetched_at = get_meta(conn, "fetched_at")
+    ok_count = sum(1 for s in sources if s["ok"])
+    failed = [s["source"] for s in sources if not s["ok"]]
+    age_hours = None
+    if fetched_at:
+        try:
+            dt = datetime.fromisoformat(fetched_at)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            age_hours = max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0)
+        except ValueError:
+            age_hours = None
+    return {
+        "fetched_at": fetched_at,
+        "age_hours": age_hours,
+        "total": len(sources),
+        "ok": ok_count,
+        "failed": failed,
+        "sources": sources,
+    }
+
+
 def fmt_number(n: float, digits: int = 0) -> str:
     """1234.5, 1 digit → '1.234,5'."""
     sign = "-" if n < 0 else ""
