@@ -264,3 +264,35 @@ def test_parse_binance_klines_ohlcv():
     payload = [[1704067200000, "42000.0", "43000.0", "41500.0", "42500.5", "1234.5", 1704153599999]]
     parsed = parse_binance_klines_ohlcv(payload)
     assert parsed == [(date(2024, 1, 1), 42000.0, 43000.0, 41500.0, 42500.5, 1234.5)]
+
+
+def test_fetch_health_and_console_status(tmp_path):
+    from datetime import datetime, timezone
+    from cryptomonitor.lib import connect, load_fetch_health, log_fetch, set_meta
+    from cryptomonitor.reversal_report import console_health
+
+    db = tmp_path / "test.db"
+    conn = connect(db)
+    log_fetch(conn, "btc_price", False, "timeout lama")
+    log_fetch(conn, "btc_price", True, "rows=100")
+    log_fetch(conn, "hype", True, "prices=50")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    set_meta(conn, "fetched_at", now_iso)
+    conn.commit()
+
+    health = load_fetch_health(conn)
+    conn.close()
+    assert health["total"] == 2
+    assert health["ok"] == 2
+    assert health["failed"] == []
+    assert health["age_hours"] is not None and health["age_hours"] < 1.0
+
+    text, ok = console_health(health, {"BTC": "2026-11-29", "HYPE": "2026-11-29"})
+    assert ok is True
+    assert "SEHAT" in text
+
+    stale = {**health, "age_hours": 50.0}
+    text_stale, ok_stale = console_health(stale, {"BTC": "2026-11-27", "HYPE": "2026-11-27"})
+    assert ok_stale is False
+    assert "PERLU CEK" in text_stale
+

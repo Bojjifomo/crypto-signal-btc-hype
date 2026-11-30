@@ -222,13 +222,20 @@ def _trailing_funding(funding: dict[date, float], day: date, lookback: int = 7, 
 
 
 def _oi_flush(oi_map: dict[date, float], day: date, lookback: int = 30) -> float | None:
-    cur = oi_map.get(day)
+    cur = None
+    ref_day = day
+    for offset in range(3):
+        d = day - timedelta(days=offset)
+        if d in oi_map:
+            cur = oi_map[d]
+            ref_day = d
+            break
     if cur is None:
         return None
     hist = [
-        oi_map[day - timedelta(days=k)]
+        oi_map[ref_day - timedelta(days=k)]
         for k in range(1, lookback + 1)
-        if (day - timedelta(days=k)) in oi_map
+        if (ref_day - timedelta(days=k)) in oi_map
     ]
     if len(hist) < max(lookback // 2, 5):
         return None

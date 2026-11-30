@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pasang monitor sebagai launchd agent di macOS: jalan tiap hari 07:15 waktu lokal Mac.
 # Pakai:   ./deploy/install_launchd.sh            pasang + langsung jalan sekali
+#          ./deploy/install_launchd.sh --status   cek apakah jadwal harian aktif & data segar
 #          ./deploy/install_launchd.sh --remove   copot
 # Kalau Mac lagi sleep pas jam itu, launchd jalanin begitu Mac bangun.
 set -euo pipefail
@@ -32,6 +33,27 @@ fi
 if [[ -z "$PY" ]]; then
   echo "Nggak nemu Python 3.11+. Install dulu: brew install python@3.13" >&2
   exit 1
+fi
+
+if [[ "${1:-}" == "--status" ]]; then
+  echo "=== 1. Status launchd ($LABEL) ==="
+  if [[ -f "$PLIST" ]]; then
+    echo "Plist terpasang: $PLIST"
+    launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E "state =|last exit code|runs =" || echo "Agent belum ter-load (jalankan ./deploy/install_launchd.sh)"
+  else
+    echo "Plist belum terpasang. Jalankan: ./deploy/install_launchd.sh"
+  fi
+  echo ""
+  echo "=== 2. Kesegaran Data & Sumber ==="
+  (cd "$REPO" && "$PY" -m cryptomonitor health) || true
+  echo ""
+  echo "=== 3. Log Terakhir ($REPO/logs/launchd.log) ==="
+  if [[ -f "$REPO/logs/launchd.log" ]]; then
+    tail -n 20 "$REPO/logs/launchd.log"
+  else
+    echo "Belum ada log."
+  fi
+  exit 0
 fi
 
 LOGS="$REPO/logs"

@@ -30,6 +30,7 @@ python -m cryptomonitor fetch      # tarik data (+OHLCV, arsip funding di-cache 
 python -m cryptomonitor backtest   # hitung ulang v1/v2/siklus/reversal, tulis report.md + dashboard.html
 python -m cryptomonitor score      # skor hari ini, sekalian segarkan laporan
 python -m cryptomonitor zones      # cetak cepat fase reversal, peta zona beli konfluensi, dan rencana limit ladder
+python -m cryptomonitor health     # cek apakah update harian jalan normal & data masih segar
 python -m cryptomonitor all        # fetch + backtest + skor
 ./run.sh
 ```
@@ -117,6 +118,7 @@ Di Mac, pakai launchd biar jalan sendiri tiap hari 07:15 waktu lokal (dan kejar 
 
 ```bash
 ./deploy/install_launchd.sh            # pasang + langsung jalan sekali
+./deploy/install_launchd.sh --status   # cek apakah jadwal harian aktif & data segar
 ./deploy/install_launchd.sh --remove   # copot
 ```
 

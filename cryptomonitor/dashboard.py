@@ -13,6 +13,7 @@ from cryptomonitor.cycle import ZONES, heat_score, value_score, zone_key
 from cryptomonitor.cycle_report import ZONE_TEXT, heat_max
 from cryptomonitor.lib import fmt_idr, fmt_number, fmt_pct, fmt_px, fmt_usd, fmt_win
 from cryptomonitor.reversal import PHASE_NOTES, PHASES, reversal_score
+from cryptomonitor.reversal_report import unified_analysis_rows
 
 ZONE_ORDER = ["deep", "accumulate", "neutral", "trim", "trim_hard"]
 
@@ -126,10 +127,15 @@ tr.trap-row td{color:var(--muted)}
 .bad-txt{color:var(--bad);font-weight:600}
 .warn-txt{color:var(--warn);font-weight:600}
 .note{color:var(--ink2);font-size:13px;margin:8px 0 0}
+.topbar-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.master-tbl th:first-child,.master-tbl td:first-child{width:220px;color:var(--ink2);font-weight:500;white-space:nowrap}
+.master-tbl th:not(:first-child){font-size:14px;color:var(--ink)}
+.master-tbl tr.hl td{background:var(--surface2);color:var(--ink);font-weight:600}
 footer{color:var(--ink2);font-size:12.5px;margin-top:20px;line-height:1.5}
 @media (max-width:600px){
   .card{padding:14px 14px}
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .master-tbl th:first-child,.master-tbl td:first-child{white-space:normal;width:130px}
 }
 """
 
@@ -155,6 +161,28 @@ const fmtIdr = v => {
   if (v >= 1e6) return 'Rp ' + (v / 1e6).toLocaleString('id-ID', {maximumFractionDigits: 2}) + 'jt';
   return 'Rp ' + Math.round(v).toLocaleString('id-ID');
 };
+
+// Live freshness pill (cek apakah update harian jalan)
+const freshEl = document.getElementById('freshness-pill');
+if (freshEl && DATA.generatedIso) {
+  const hrs = Math.max(0, (Date.now() - Date.parse(DATA.generatedIso)) / 36e5);
+  const ageTxt = hrs < 1 ? Math.round(hrs * 60) + ' mnt lalu'
+    : (hrs < 48 ? hrs.toLocaleString('id-ID', {maximumFractionDigits: 1}) + ' jam lalu'
+      : (hrs / 24).toLocaleString('id-ID', {maximumFractionDigits: 1}) + ' hari lalu');
+  const h = DATA.health || {};
+  const srcTxt = h.total ? ` · ${h.ok}/${h.total} sumber` : '';
+  const hasFail = (h.failed || []).length > 0;
+  if (hrs <= 26 && !hasFail) {
+    freshEl.className = 'pill good';
+    freshEl.textContent = 'Update harian OK · ' + ageTxt + srcTxt;
+  } else if (hrs <= 48) {
+    freshEl.className = 'pill warn';
+    freshEl.textContent = (hasFail ? 'Sebagian sumber gagal' : 'Perlu update harian') + ' · ' + ageTxt + srcTxt;
+  } else {
+    freshEl.className = 'pill bad';
+    freshEl.textContent = 'Data basi (' + ageTxt + ') — cek cron Mac mini';
+  }
+}
 
 // Theme toggle
 const themeBtn = document.getElementById('theme-toggle');
@@ -665,8 +693,15 @@ def render_dashboard(bundle: dict) -> str:
     ctx = bundle.get("context") or {}
     start = date.fromisoformat(cfg["cycle"]["start"])
 
+    health = bundle.get("health") or {}
     data = {
         "fx": ctx.get("fx"),
+        "generatedIso": bundle.get("generated_iso"),
+        "health": {
+            "ok": health.get("ok", 0),
+            "total": health.get("total", 0),
+            "failed": health.get("failed") or [],
+        },
         "zones": [{"key": key, "name": ZONES[key]} for key in ZONE_ORDER],
         "assets": {},
     }
@@ -921,6 +956,28 @@ def render_dashboard(bundle: dict) -> str:
         else ""
     )
 
+    master_assets, master_rows = unified_analysis_rows(bundle)
+    master_card = ""
+    if master_assets and master_rows:
+        th_cells = "".join(f"<th>{html.escape(a)}</th>" for a in master_assets)
+        tr_html = []
+        for row in master_rows:
+            cls = ' class="hl"' if row["highlight"] else ""
+            tds = "".join(f"<td>{html.escape(row['values'][a])}</td>" for a in master_assets)
+            tr_html.append(f"<tr{cls}><td>{html.escape(row['label'])}</td>{tds}</tr>")
+        master_card = f"""<section class="card master-card">
+<div class="head">
+  <h2>1 Tabel Analisa Utama (BTC vs HYPE)</h2>
+  <span class="sub">Semua keputusan inti, fase reversal, zona beli, limit ladder &amp; bukti historis dalam 1 tabel</span>
+</div>
+<div class="scroll">
+  <table class="master-tbl">
+    <tr><th>Analisa</th>{th_cells}</tr>
+    {"".join(tr_html)}
+  </table>
+</div>
+</section>"""
+
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -935,8 +992,12 @@ def render_dashboard(bundle: dict) -> str:
       <span>Stablecoin <strong>{st_s}{st_chg}</strong></span>
     </div>
   </div>
-  <button type="button" id="theme-toggle" class="theme-btn">Mode gelap</button>
+  <div class="topbar-right">
+    <span id="freshness-pill" class="pill muted">Cek status update...</span>
+    <button type="button" id="theme-toggle" class="theme-btn">Mode gelap</button>
+  </div>
 </header>
+{master_card}
 {"".join(cards)}
 <footer>Catatan analisa DCA pribadi, bukan saran investasi. Backtest dihitung tanpa melihat masa depan (dedupe 14 hari), namun sampel bear market tetap terbatas — terutama HYPE (~2 tahun). Baca <code>report.md</code> untuk rincian penuh termasuk uji acak dan jebakan indikator TA.</footer>
 </main><script type="application/json" id="data">{payload}</script><script>{_JS}</script></body></html>

@@ -294,3 +294,266 @@ def console_zones(bundle: dict) -> str:
                 )
         lines.append("")
     return "\n".join(lines)
+
+
+def _matching_evidence_text(asset: str, rev_block: dict) -> str:
+    """Ambil statistik historis yang paling cocok dengan skor reversal saat ini."""
+    sc = rev_block["score"]
+    bt = rev_block["bt"]
+    primary = int(bt["primary"])
+    bounce_lbl = fmt_number(float(bt["bounce_target"]) * 100, 0) + "%"
+    by_key = {row["key"]: row for row in bt["rows"]}
+
+    # Pilih baris bukti yang paling relevan dengan kondisi hari ini
+    if asset == "BTC":
+        if sc.score >= 5 and "rev_5" in by_key:
+            key, tag = "rev_5", "Rev≥5"
+        elif sc.score >= 4 and "rev_4" in by_key:
+            key, tag = "rev_4", "Rev≥4"
+        elif sc.score >= 3 and "rev_3" in by_key:
+            key, tag = "rev_3", "Rev≥3"
+        elif sc.score >= 2 and "rev_2" in by_key:
+            key, tag = "rev_2", "Rev≥2"
+        else:
+            key, tag = "baseline", "Baseline"
+    else:
+        if sc.score >= 3 and "rev_3" in by_key:
+            key, tag = "rev_3", "Rev≥3"
+        elif sc.score >= 2 and "rev_2" in by_key:
+            key, tag = "rev_2", "Rev≥2"
+        elif sc.score >= 1 and "dd_core" in by_key:
+            key, tag = "dd_core", "DD≥25%"
+        else:
+            key, tag = "baseline", "Baseline"
+
+    row = by_key.get(key)
+    if not row:
+        return "—"
+    st = row["stats"][primary]
+    if not st["n"]:
+        return "—"
+    n_txt = f"n={st['n']}" + ("†" if st["n"] < 20 else "")
+    return (
+        f"{tag} ({primary}H, {n_txt}): menang {fmt_win(st['win'], 0)}, "
+        f"rev≥{bounce_lbl} {fmt_win(st['rev_prob'], 0)}, "
+        f"med {fmt_pct(st['median'])}, MAE {fmt_pct(st['mae'])}, asim {_asym(st['asymmetry'])}"
+    )
+
+
+def unified_analysis_rows(bundle: dict) -> tuple[list[str], list[dict]]:
+    """Satu tabel analisa lengkap BTC & HYPE (dipakai bersama di report.md dan dashboard.html)."""
+    from cryptomonitor.cycle import ZONES
+    from cryptomonitor.cycle_report import heat_max
+
+    cycle = bundle.get("cycle") or {}
+    live = bundle.get("live") or {}
+    rev = bundle.get("reversal") or {}
+    cfg = bundle["cfg"]
+    assets = [a for a in ("BTC", "HYPE") if a in cycle and a in live and a in rev]
+    if not assets:
+        return [], []
+
+    def cell(fn) -> dict[str, str]:
+        return {a: fn(a) for a in assets}
+
+    def price_cell(a: str) -> str:
+        pt = rev[a]["point"]
+        part = " (berjalan)" if cycle[a]["partial"] else ""
+        return f"{fmt_px(pt.close)} (DD -{fmt_number(pt.drawdown * 100, 1)}% dr ATH {fmt_px(pt.ath)}){part}"
+
+    def buy_cell(a: str) -> str:
+        snap = live[a]
+        if snap["v2"].invalidated:
+            return "Rp 0 (INVALIDATION < $60)"
+        mult = fmt_number(snap["v2"].multiplier, 1).replace(",0", "")
+        return f"{fmt_idr(snap['tranche'], 2)} ({mult}x · skor v2 {snap['v2'].score})"
+
+    def sell_cell(a: str) -> str:
+        heat = cycle[a]["heat"]
+        hmax = heat_max(a, cfg)
+        if heat.sell_fraction <= 0:
+            return f"0%, tahan (panas {heat.score}/{hmax})"
+        return f"Jual {fmt_number(heat.sell_fraction * 100, 0)}% koin (panas {heat.score}/{hmax})"
+
+    def phase_cell(a: str) -> str:
+        return f"{ZONES[cycle[a]['zone']]} · {PHASES[rev[a]['score'].phase]}"
+
+    def rev_score_cell(a: str) -> str:
+        sc = rev[a]["score"]
+        return f"{sc.score}/{sc.max_score} (value {sc.value_score}, reda {sc.exhaustion_score}) — {_parts_text(sc.parts)}"
+
+    def vol_cell(a: str) -> str:
+        pt = rev[a]["point"]
+        if pt.vol_ratio is None:
+            return "n/a"
+        thr = float(cfg["reversal"]["vol_compress_ratio"])
+        tag = "REDA (kompresi nyala)" if pt.vol_ratio < thr else "masih tinggi (target < 0,75x)"
+        return f"{fmt_number(pt.vol_ratio, 2)}x — {tag}"
+
+    def inflect_cell(a: str) -> str:
+        pt = rev[a]["point"]
+        sma = "n/a" if pt.sma20 is None else f"{fmt_px(pt.sma20)} ({fmt_pct(pt.close / pt.sma20 - 1)})"
+        rec = "YA" if pt.reclaim_20dma else "belum"
+        f7 = "n/a" if pt.funding_7d is None else fmt_pct(pt.funding_7d, 4)
+        return f"20DMA {sma} (reclaim: {rec}) · Fund 7H {f7}"
+
+    def val_cell(a: str) -> str:
+        pt = rev[a]["point"]
+        if a == "BTC":
+            mv = "n/a" if pt.mvrv is None else f"MVRV {fmt_number(pt.mvrv, 2)}" + (
+                f" (pct {fmt_number(pt.mvrv_pct * 100, 0)})" if pt.mvrv_pct is not None else ""
+            )
+            wma = "n/a" if not pt.sma1400 else f"200WMA {fmt_px(pt.sma1400)} ({fmt_pct(pt.close / pt.sma1400 - 1)})"
+            may = "n/a" if pt.mayer is None else f"Mayer {fmt_number(pt.mayer, 2)}"
+            return f"{mv} · {wma} · {may}"
+        pe = "n/a" if pt.pe is None else f"P/E {fmt_number(pt.pe, 1)}x" + (
+            f" (pct {fmt_number(pt.pe_pct * 100, 0)})" if pt.pe_pct is not None else ""
+        )
+        yld = "" if pt.buyback_yield is None else f" · Yield {fmt_win(pt.buyback_yield, 1)}/thn"
+        may = "n/a" if pt.mayer is None else f"Mayer {fmt_number(pt.mayer, 2)}"
+        return f"{pe}{yld} · {may}"
+
+    def risk_cell(a: str) -> str:
+        snap = live[a]
+        pt = rev[a]["point"]
+        fg = "n/a" if snap["feature"].fear_greed is None else f"F&G {snap['feature'].fear_greed}"
+        if a == "BTC":
+            etf = fmt_usd(snap["feature"].etf_5d)
+            cap = " (Kapitulasi)" if snap["v2"].etf_capitulation else ""
+            oi = "n/a" if pt.oi_dd30 is None else f"OI flush -{fmt_win(pt.oi_dd30, 1)}"
+            return f"ETF 5H {etf}{cap} · {oi} · {fg}"
+        inv = float(cfg["dca"]["hype_invalidation_close"])
+        gap = fmt_pct(pt.close / inv - 1)
+        oi = fmt_usd(snap.get("oi_usd"), 2) if snap.get("oi_usd") else "n/a"
+        warn = " ⚠ DEKAT!" if pt.close < inv * 1.10 else ""
+        return f"Jarak ke ${inv:.0f}: {gap}{warn} · OI {oi} · {fg}"
+
+    def zones_cell(a: str) -> str:
+        zones = [z for z in rev[a]["zones"] if z.status != "above"]
+        valid = [z for z in zones if not z.invalidation_warning]
+        warn_z = [z for z in zones if z.invalidation_warning]
+        parts = []
+        for idx, z in enumerate(valid[:2], start=1):
+            parts.append(f"#{idx} {fmt_px(z.low)}–{fmt_px(z.high)} ({fmt_pct(z.distance_pct)}, str {z.strength})")
+        if warn_z:
+            top_w = sorted(warn_z, key=lambda z: -z.strength)[0]
+            parts.append(f"Bawah $60 ⚠: {fmt_px(top_w.low)}–{fmt_px(top_w.high)} (str {top_w.strength})")
+        return " · ".join(parts) if parts else "Belum ada zona di bawah harga"
+
+    def ladder_cell(a: str) -> str:
+        plan = rev[a]["plan"]
+        if plan.invalidated or not plan.legs:
+            return "Rp 0 (tunggu close ≥ $60)"
+        bits = []
+        for leg in plan.legs:
+            kind = "Mkt" if leg.order_type == "market" else "Lmt"
+            bits.append(f"{fmt_win(leg.share, 0)} {kind} {fmt_px(leg.price)} ({fmt_idr(leg.idr, 2)})")
+        return " · ".join(bits)
+
+    def evidence_cell(a: str) -> str:
+        return _matching_evidence_text(a, rev[a])
+
+    def upside_cell(a: str) -> str:
+        close = cycle[a]["point"].close
+        above = [item for item in cycle[a]["levels"] if item[1] > close]
+        sell_lvl = next((item for item in above if item[2] == "jual"), None)
+        near_lvl = above[0] if above else None
+        bits = []
+        if near_lvl:
+            bits.append(f"Terdekat: {fmt_px(near_lvl[1])} ({fmt_pct(near_lvl[1] / close - 1)}, {near_lvl[0]})")
+        if sell_lvl and sell_lvl != near_lvl:
+            bits.append(f"Jual pertama: {fmt_px(sell_lvl[1])} ({fmt_pct(sell_lvl[1] / close - 1)})")
+        return " · ".join(bits) if bits else "Di area ATH"
+
+    rows = [
+        {"label": "Harga & Drawdown", "highlight": True, "values": cell(price_cell)},
+        {"label": "Beli 14H (v2 terkunci)", "highlight": True, "values": cell(buy_cell)},
+        {"label": "Jual 14H (siklus v3)", "highlight": False, "values": cell(sell_cell)},
+        {"label": "Zona Siklus & Fase Reversal", "highlight": True, "values": cell(phase_cell)},
+        {"label": "Skor Reversal (v4)", "highlight": False, "values": cell(rev_score_cell)},
+        {"label": "Tekanan Jual (Vol 20H/60H)", "highlight": False, "values": cell(vol_cell)},
+        {"label": "Infleksi 20DMA & Funding 7H", "highlight": False, "values": cell(inflect_cell)},
+        {"label": "Valuasi Struktural", "highlight": False, "values": cell(val_cell)},
+        {"label": "Aliran, Leverage & Risiko", "highlight": False, "values": cell(risk_cell)},
+        {"label": "Zona Beli Terbaik (Konfluensi)", "highlight": True, "values": cell(zones_cell)},
+        {"label": "Rencana Limit Ladder", "highlight": True, "values": cell(ladder_cell)},
+        {"label": "Bukti Historis Skor Saat Ini", "highlight": False, "values": cell(evidence_cell)},
+        {"label": "Target Atas & Level Jual", "highlight": False, "values": cell(upside_cell)},
+    ]
+    return assets, rows
+
+
+def unified_table_lines(bundle: dict) -> list[str]:
+    """Render 1 tabel analisa lengkap untuk bagian paling atas report.md."""
+    assets, rows = unified_analysis_rows(bundle)
+    if not assets:
+        return []
+    ctx = bundle.get("context") or {}
+    health = bundle.get("health") or {}
+    ctx_bits = []
+    if ctx.get("fx"):
+        ctx_bits.append(f"USD/IDR {fmt_number(ctx['fx'], 0)}")
+    if ctx.get("dominance") is not None:
+        ctx_bits.append(f"Dominasi BTC {fmt_number(ctx['dominance'], 1)}%")
+    if ctx.get("stables") is not None:
+        ctx_bits.append(f"Stablecoin {fmt_usd(ctx['stables'])}")
+    if health.get("total"):
+        h_txt = f"Update data: {health['ok']}/{health['total']} sumber OK"
+        if health.get("fetched_at"):
+            h_txt += f" ({health['fetched_at']})"
+        ctx_bits.append(h_txt)
+
+    lines: list[str] = []
+    if ctx_bits:
+        lines.append(" · ".join(ctx_bits) + ".")
+        lines.append("")
+    lines.append("| Analisa | " + " | ".join(assets) + " |")
+    lines.append("| --- | " + " | ".join("---" for _ in assets) + " |")
+    for row in rows:
+        lbl = f"**{row['label']}**" if row["highlight"] else row["label"]
+        vals = [f"**{row['values'][a]}**" if row["highlight"] else row["values"][a] for a in assets]
+        lines.append(f"| {lbl} | " + " | ".join(vals) + " |")
+    lines.append("")
+    lines.append(
+        "Semua keputusan inti ada di 1 tabel di atas. Detail grafik, kalkulator limit ladder interaktif, "
+        "dan bukti backtest lengkap ada di `dashboard.html` serta bagian bawah dokumen ini."
+    )
+    return lines
+
+
+def console_health(health: dict, latest_prices: dict[str, str | None]) -> tuple[str, bool]:
+    """Ringkasan kesehatan update harian untuk `python -m cryptomonitor health`."""
+    fetched = health.get("fetched_at") or "belum pernah fetch"
+    age = health.get("age_hours")
+    ok_n = health.get("ok", 0)
+    tot_n = health.get("total", 0)
+    failed = health.get("failed") or []
+
+    fresh = age is not None and age <= 30.0
+    core_ok = "btc_price" not in failed and ok_n > 0
+    is_healthy = fresh and core_ok
+
+    if age is None:
+        age_txt = "tidak diketahui"
+    elif age < 1.0:
+        age_txt = f"{age * 60:.0f} menit lalu"
+    elif age < 48.0:
+        age_txt = f"{fmt_number(age, 1)} jam lalu"
+    else:
+        age_txt = f"{fmt_number(age / 24.0, 1)} hari lalu"
+
+    status = "SEHAT (update harian jalan)" if is_healthy else "PERLU CEK (data basi atau sumber inti gagal)"
+    lines = [
+        f"Status update harian : {status}",
+        f"Fetch terakhir       : {fetched} ({age_txt})",
+        f"Kesehatan sumber     : {ok_n}/{tot_n} OK" + (f" (gagal: {', '.join(failed)})" if failed else ""),
+        f"Tanggal candle BTC   : {latest_prices.get('BTC') or '—'}",
+        f"Tanggal candle HYPE  : {latest_prices.get('HYPE') or '—'}",
+        "",
+        "Detail per sumber:",
+    ]
+    for s in health.get("sources") or []:
+        mark = "OK  " if s["ok"] else "FAIL"
+        lines.append(f"  [{mark}] {s['source']:<18s} {s['ts']}  {s['detail'][:70]}")
+    return "\n".join(lines), is_healthy
+
