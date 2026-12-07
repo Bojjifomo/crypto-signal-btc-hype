@@ -161,6 +161,8 @@ def get_settings(conn: sqlite3.Connection, cfg: dict) -> dict:
         "tz_label": str(bcfg.get("tz_label", "WIB")),
         "dlmm_wallet": os.environ.get("DLMM_WALLET", ""),
         "evm_lp_wallet": os.environ.get("EVM_LP_WALLET", ""),
+        "lp_terminal_dir": os.environ.get("LP_TERMINAL_DATA", ""),
+        "lp_monthly_infra_usd": os.environ.get("LP_MONTHLY_INFRA_USD", "0"),
         "rh_wallet_db": os.environ.get("RHWF_DB", ""),
         "rh_terminal_dir": os.environ.get("RH_TERMINAL_DATA", ""),
         "elysium_wallet_db": os.environ.get("ELYWF_DB", ""),
@@ -189,6 +191,7 @@ def save_settings(conn: sqlite3.Connection, updates: dict) -> dict:
     init_briefing_db(conn)
     allowed = {
         "tz_offset_hours", "tz_label", "dlmm_wallet", "evm_lp_wallet",
+        "lp_terminal_dir", "lp_monthly_infra_usd",
         "rh_wallet_db", "rh_terminal_dir", "elysium_wallet_db", "elysium_terminal_dir",
         "dlmm_data_dir", "fund_db", "fault_lp_url", "tg_bot_token", "tg_chat_id",
         "helius_rpc_url", "solana_fleet_wallets", "dune_api_key", "dune_query_id",
@@ -2284,6 +2287,8 @@ def build_briefing_snapshot(
                 "dlmm_wallet": dlmm_wallet,
                 "evm_lp_wallet": settings.get("evm_lp_wallet", ""),
                 "earnings_tickers": settings.get("earnings_tickers", ""),
+                "lp_terminal_dir": settings.get("lp_terminal_dir", ""),
+                "lp_monthly_infra_usd": settings.get("lp_monthly_infra_usd", "0"),
                 "rh_wallet_db": settings.get("rh_wallet_db", ""),
                 "rh_terminal_dir": settings.get("rh_terminal_dir", ""),
                 "elysium_wallet_db": settings.get("elysium_wallet_db", ""),

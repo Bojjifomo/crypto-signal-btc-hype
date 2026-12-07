@@ -678,7 +678,9 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
     <div class="field"><label>EVM LP Wallet 0x… (untuk RH &amp; Elysium wallets.db, 0 RPC)</label><input id="setEvmWallet" placeholder="0x…"></div>
     <div class="field"><label>Watchlist Earnings (EXCHANGE:SYMBOL, pisah koma)</label><textarea id="setTickers" rows="2"></textarea></div>
     <div class="field"><label>Override Path Lokal Mac mini (opsional — auto-detect)</label>
-      <input id="setRhDb" placeholder="~/Projects/src/Capstone1/rh_wallet_finder/data/wallets.db">
+      <input id="setLpTermDir" placeholder="~/Projects/src/LP-Terminal/data (Unified 3-Chain)">
+      <input id="setLpInfra" placeholder="Biaya infra RPC+listrik/bln USD (mis. 60)" style="margin-top:5px;">
+      <input id="setRhDb" placeholder="~/Projects/src/Capstone1/rh_wallet_finder/data/wallets.db" style="margin-top:5px;">
       <input id="setRhTerm" placeholder="~/Projects/src/Capstone1/rh_terminal/data" style="margin-top:5px;">
       <input id="setElyDb" placeholder="~/Projects/src/elysium-wallet-finder/data/wallets.db" style="margin-top:5px;">
       <input id="setElyTerm" placeholder="~/Projects/src/Capstone1/elysium_terminal/data" style="margin-top:5px;">
@@ -751,6 +753,8 @@ function openModal(id) {{
     document.getElementById('setDlmmWallet').value = s.dlmm_wallet || '';
     document.getElementById('setEvmWallet').value = s.evm_lp_wallet || '';
     document.getElementById('setTickers').value = s.earnings_tickers || '';
+    document.getElementById('setLpTermDir').value = s.lp_terminal_dir || '';
+    document.getElementById('setLpInfra').value = s.lp_monthly_infra_usd || '';
     document.getElementById('setRhDb').value = s.rh_wallet_db || '';
     document.getElementById('setRhTerm').value = s.rh_terminal_dir || '';
     document.getElementById('setElyDb').value = s.elysium_wallet_db || '';
@@ -1527,8 +1531,16 @@ function copyDigest() {{
 
 function renderTerminals() {{
   const t = DATA.terminals || {{}};
-  document.getElementById('termMeta').textContent = `${{t.connected_count ?? 0}}/4 terminal Mac mini · TG ${{DATA.settings?.tg_configured ? 'ON' : 'OFF'}}`;
-  const rh = t.rh || {{}}, ely = t.elysium || {{}}, dlmm = t.dlmm || {{}}, fund = t.fund || {{}};
+  document.getElementById('termMeta').textContent = `${{t.connected_count ?? 0}}/5 terminal Mac mini · TG ${{DATA.settings?.tg_configured ? 'ON' : 'OFF'}}`;
+  const lpt = t.lp_terminal || {{}}, alpha = t.lp_alpha || {{}}, rh = t.rh || {{}}, ely = t.elysium || {{}}, dlmm = t.dlmm || {{}}, fund = t.fund || {{}};
+  const lpTile = `
+    <div class="term-box">
+      <div class="term-head"><span class="term-title">◈ LP-Terminal (3-Chain)</span><span class="badge ${{lpt.connected?'b-green':'b-neutral'}}">${{lpt.connected?'CONNECTED':'STANDBY'}}</span></div>
+      <div class="term-kv"><span>30D Journal PnL</span><strong>${{lpt.pnl_30d_usd != null ? fmtUsd(lpt.pnl_30d_usd, 1) + ' (' + (lpt.n_30d ?? 0) + ' tx)' : '–'}}</strong></div>
+      <div class="term-kv"><span>Win Rate / Avg%</span><strong>${{lpt.win_rate_30d != null ? lpt.win_rate_30d + '% / ' + (lpt.avg_pct_30d ?? 0) + '%' : '–'}}</strong></div>
+      <div class="term-kv"><span>Activity 24h</span><strong>${{lpt.tx_24h != null ? lpt.tx_ok_24h + ' ok / ' + lpt.tx_fail_24h + ' fail' : '–'}}</strong></div>
+      <div class="term-kv"><span>Net Alpha (30D)</span><strong>${{alpha.available ? fmtUsd(alpha.net_alpha_usd, 1) + ' · ' + alpha.verdict : '–'}}</strong></div>
+    </div>`;
   function evmTile(title, obj) {{
     const term = obj.terminal || {{}};
     return `
@@ -1556,7 +1568,7 @@ function renderTerminals() {{
       <div class="term-kv"><span>Safety Runway</span><strong>${{fund.safety_pct != null ? fund.safety_pct + '%' : '–'}}</strong></div>
       <div class="term-kv"><span>Stable Yield</span><strong>${{fund.stable_pct != null ? fund.stable_pct + '%' : '–'}}</strong></div>
     </div>`;
-  document.getElementById('termGrid').innerHTML = evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile;
+  document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile;
   const tc = DATA.conclusions?.sections?.terminals;
   document.getElementById('termConclusion').innerHTML = tc ? `<strong>Status Harness &amp; 6H Sync:</strong> ${{esc(tc)}}` : '';
 }}
@@ -1648,6 +1660,8 @@ async function submitSettings() {{
     dlmm_wallet: document.getElementById('setDlmmWallet').value,
     evm_lp_wallet: document.getElementById('setEvmWallet').value,
     earnings_tickers: document.getElementById('setTickers').value,
+    lp_terminal_dir: document.getElementById('setLpTermDir').value,
+    lp_monthly_infra_usd: document.getElementById('setLpInfra').value,
     rh_wallet_db: document.getElementById('setRhDb').value,
     rh_terminal_dir: document.getElementById('setRhTerm').value,
     elysium_wallet_db: document.getElementById('setElyDb').value,
