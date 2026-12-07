@@ -31,7 +31,7 @@ python -m cryptomonitor backtest   # hitung ulang v1/v2/siklus/reversal, tulis r
 python -m cryptomonitor score      # skor hari ini, sekalian segarkan laporan
 python -m cryptomonitor zones      # cetak cepat fase reversal, peta zona beli konfluensi, dan rencana limit ladder
 python -m cryptomonitor all        # fetch + backtest + skor
-python -m cryptomonitor serve      # nyalakan Always-On Desk di http://localhost:8895 (auto-sync tiap 6 jam)
+python -m cryptomonitor serve      # nyalakan Always-On Desk di http://localhost:8800 (auto-sync tiap 6 jam)
 python -m cryptomonitor briefing   # tulis snapshot statis briefing.html dari data live saat ini
 python -m cryptomonitor digest     # cetak Playbook & Konklusi (--send-tg untuk kirim ke Telegram)
 python -m cryptomonitor alert-check --send-tg  # cek & kirim guardrail alert (deduplikasi 6 jam)
@@ -58,10 +58,10 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   2. **Interactive Double-Beta Stress Test (`-15%` / `-25% BTC`)** memakai 60H realized beta live (`BTC`, `ETH`, `HYPE`, `SOL`, `NVDA`, `IHSG`) untuk mengukur risiko gabungan Spot + LP + Saham.
   3. **Mac mini Cross-Terminal Harness (read-only, 0 RPC)** untuk `rh_wallet_finder`/`rh_terminal`, `elysium-wallet-finder`/`elysium_terminal`, `dlmm-flip-terminal`, dan `fund.db` (hard cap 10% IPS).
 
-- **Double-click di Mac mini:** buka `Buka Briefing.command` → otomatis jalan di `http://localhost:8895` (`http://localhost:8895/lp-pulse` untuk poster LP Pulse; akses iPhone via Tailscale; tidak bentrok dengan `8501`/`8502`/`8891`/`7799`).
+- **Double-click di Mac mini:** buka `Buka Briefing.command` → otomatis jalan di `http://localhost:8800` (`http://localhost:8800/lp-pulse` untuk poster LP Pulse; akses iPhone via Tailscale; tidak bentrok dengan `8501`/`8502`/`8891`/`7799`).
 - **Jalan 24/7 otomatis (`launchd` KeepAlive · sync 6 jam):**
   ```bash
-  ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8895)
+  ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8800)
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
 

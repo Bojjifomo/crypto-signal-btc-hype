@@ -193,7 +193,7 @@ coingecko_hype_chart = "https://api.coingecko.com/api/v3/coins/hyperliquid/marke
 [briefing]
 # Always-on Mac mini Briefing, 4-Asset Holdings (BTC/HYPE/SOL/NVDA) & 3-Chain LP Desk
 host = "127.0.0.1"
-port = 8895
+port = 8800
 tz_offset_hours = 7
 tz_label = "WIB"
 # Auto-update data setiap 6 jam sekali (21600 detik); manual Refresh selalu tersedia

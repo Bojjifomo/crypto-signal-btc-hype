@@ -2,12 +2,12 @@
 # Pasang Always-On Briefing & 3-Chain LP Desk sebagai launchd service 24/7 di Mac mini.
 # Pakai:   ./deploy/install_briefing_launchd.sh            pasang + langsung hidup
 #          ./deploy/install_briefing_launchd.sh --remove   copot
-# Opsi:    HOST=0.0.0.0 PORT=8895 ./deploy/install_briefing_launchd.sh
+# Opsi:    HOST=0.0.0.0 PORT=8800 ./deploy/install_briefing_launchd.sh
 set -euo pipefail
 
 LABEL="local.cryptomonitor.briefing"
 HOST="${HOST:-0.0.0.0}"
-PORT="${PORT:-8895}"
+PORT="${PORT:-8800}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"

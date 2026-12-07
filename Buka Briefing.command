@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Double-click launcher di Mac mini untuk menyalakan Always-On Briefing & 3-Chain LP Desk.
-# Default buka http://localhost:8895 (port 8895 tidak bentrok dengan 8501/8502/8891).
+# Default buka http://localhost:8800 (port 8800 tidak bentrok dengan 8501/8502/8891).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +23,7 @@ if [[ -z "$PY" ]]; then
 fi
 
 HOST="${HOST:-0.0.0.0}"
-PORT="${PORT:-8895}"
+PORT="${PORT:-8800}"
 
 echo "Menyalakan Briefing & 3-Chain LP Desk ($PY)..."
 echo "  Lokal     : http://localhost:$PORT"

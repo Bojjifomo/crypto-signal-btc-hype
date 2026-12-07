@@ -335,7 +335,7 @@ def run_server(
 ) -> int:
     bcfg = cfg.get("briefing", {})
     bind_host = host or str(bcfg.get("host", "127.0.0.1"))
-    bind_port = int(port or bcfg.get("port", 8895))
+    bind_port = int(port or bcfg.get("port", 8800))
 
     state = BriefingState(db_path, cfg)
     print(f"[briefing] memuat data awal (auto-sync tiap 6 jam)...", flush=True)

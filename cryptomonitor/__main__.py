@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_serve = sub.add_parser("serve", help="Jalankan Always-On Briefing & 3-Chain LP Desk di Mac mini")
     p_serve.add_argument("--host", default=None, help="Bind host (default dari config.toml; pakai 0.0.0.0 untuk Tailscale/LAN)")
-    p_serve.add_argument("--port", type=int, default=None, help="Port HTTP (default 8895)")
+    p_serve.add_argument("--port", type=int, default=None, help="Port HTTP (default 8800)")
     p_serve.add_argument("--open", action="store_true", help="Buka otomatis di browser setelah server siap")
 
     p_brief = sub.add_parser("briefing", help="Tulis snapshot statis briefing.html dari data live saat ini")
