@@ -265,41 +265,188 @@ def _read_fund_db(db_path: Path) -> dict:
         conn.close()
 
 
+def _resolve_db_override(raw: str | None, db_name: str = "wallets.db") -> Path | None:
+    """Resolve explicit user path (accepts either the .db file or its parent repo/data folder)."""
+    if not raw or not str(raw).strip():
+        return None
+    p = Path(str(raw).strip()).expanduser()
+    if p.is_file():
+        return p
+    if p.is_dir():
+        for sub in (p / db_name, p / "data" / db_name):
+            if sub.is_file():
+                return sub
+    return None
+
+
+def _find_matching_file(
+    roots: list[Path],
+    rel_patterns: list[str],
+    include_keywords: tuple[str, ...],
+    exclude_keywords: tuple[str, ...] = (),
+) -> Path | None:
+    """Fast bounded glob across common macOS folders; picks most recently updated match."""
+    matches: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for pat in rel_patterns:
+            try:
+                for cand in root.glob(pat):
+                    if not cand.is_file():
+                        continue
+                    s = str(cand).lower()
+                    if any(skip in s for skip in ("/node_modules/", "/.git/", "/.venv/", "/venv/", "/library/")):
+                        continue
+                    if not any(kw in s for kw in include_keywords):
+                        continue
+                    if exclude_keywords and any(ex in s for ex in exclude_keywords):
+                        continue
+                    key = str(cand.resolve())
+                    if key not in seen:
+                        seen.add(key)
+                        matches.append(cand)
+            except OSError:
+                continue
+    if not matches:
+        return None
+    # Prefer non-empty DBs, then most recently updated
+    matches.sort(key=lambda p: (1 if p.stat().st_size > 0 else 0, p.stat().st_mtime), reverse=True)
+    return matches[0]
+
+
+def _find_matching_dir(
+    roots: list[Path],
+    rel_patterns: list[str],
+    include_keywords: tuple[str, ...],
+    exclude_keywords: tuple[str, ...] = (),
+) -> Path | None:
+    matches: list[Path] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for pat in rel_patterns:
+            try:
+                for cand in root.glob(pat):
+                    if not cand.is_dir():
+                        continue
+                    s = str(cand).lower()
+                    if any(skip in s for skip in ("/node_modules/", "/.git/", "/.venv/", "/venv/", "/library/")):
+                        continue
+                    if not any(kw in s for kw in include_keywords):
+                        continue
+                    if exclude_keywords and any(ex in s for ex in exclude_keywords):
+                        continue
+                    matches.append(cand)
+            except OSError:
+                continue
+    if not matches:
+        return None
+    matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return matches[0]
+
+
 def discover_paths(settings: dict) -> dict[str, Path | None]:
     """Auto-discover local Mac mini sibling terminal databases and data directories."""
     home = Path.home()
-    return {
-        "rh_wallet_db": _first_existing([
-            settings.get("rh_wallet_db"),
+    scan_roots = [
+        home / "Projects/src",
+        home / "Projects",
+        home / "Desktop",
+        home / "Documents",
+        home / "Code",
+        home / "dev",
+        home,
+    ]
+    db_pats = ["*/data/wallets.db", "*/*/data/wallets.db", "*/wallets.db", "*/*/wallets.db"]
+    dir_pats = ["*/data", "*/*/data"]
+
+    rh_db = (
+        _resolve_db_override(settings.get("rh_wallet_db"), "wallets.db")
+        or _first_existing([
             str(home / "Projects/src/Capstone1/rh_wallet_finder/data/wallets.db"),
+            str(home / "Projects/src/rh_wallet_finder/data/wallets.db"),
+            str(home / "Projects/src/rh-wallet-finder/data/wallets.db"),
+            str(home / "Projects/Capstone1/rh_wallet_finder/data/wallets.db"),
+            str(home / "Projects/rh_wallet_finder/data/wallets.db"),
             str(home / "Capstone1/rh_wallet_finder/data/wallets.db"),
-        ]),
-        "rh_terminal_dir": _first_existing([
+            str(home / "rh_wallet_finder/data/wallets.db"),
+        ])
+        or _find_matching_file(
+            scan_roots,
+            db_pats,
+            include_keywords=("rh_wallet", "rh-wallet", "robinhood", "rhwf"),
+            exclude_keywords=("elysium",),
+        )
+    )
+
+    ely_db = (
+        _resolve_db_override(settings.get("elysium_wallet_db"), "wallets.db")
+        or _first_existing([
+            str(home / "Projects/src/elysium-wallet-finder/data/wallets.db"),
+            str(home / "Projects/src/elysium_wallet_finder/data/wallets.db"),
+            str(home / "Projects/elysium-wallet-finder/data/wallets.db"),
+            str(home / "elysium-wallet-finder/data/wallets.db"),
+        ])
+        or _find_matching_file(
+            scan_roots,
+            db_pats,
+            include_keywords=("elysium",),
+            exclude_keywords=("rh_wallet", "robinhood"),
+        )
+    )
+
+    rh_term = (
+        _first_existing([
             settings.get("rh_terminal_dir"),
             str(home / "Projects/src/Capstone1/rh_terminal/data"),
+            str(home / "Projects/src/rh_terminal/data"),
+            str(home / "Projects/rh_terminal/data"),
             str(home / "Capstone1/rh_terminal/data"),
-        ]),
-        "elysium_wallet_db": _first_existing([
-            settings.get("elysium_wallet_db"),
-            str(home / "Projects/src/elysium-wallet-finder/data/wallets.db"),
-            str(home / "elysium-wallet-finder/data/wallets.db"),
-        ]),
-        "elysium_terminal_dir": _first_existing([
+        ])
+        or _find_matching_dir(scan_roots, dir_pats, include_keywords=("rh_terminal", "rh-terminal"), exclude_keywords=("elysium",))
+    )
+
+    ely_term = (
+        _first_existing([
             settings.get("elysium_terminal_dir"),
             str(home / "Projects/src/Capstone1/elysium_terminal/data"),
+            str(home / "Projects/src/elysium_terminal/data"),
+            str(home / "Projects/elysium_terminal/data"),
             str(home / "Capstone1/elysium_terminal/data"),
-        ]),
-        "dlmm_data_dir": _first_existing([
+        ])
+        or _find_matching_dir(scan_roots, dir_pats, include_keywords=("elysium_terminal", "elysium-terminal"))
+    )
+
+    dlmm_dir = (
+        _first_existing([
             settings.get("dlmm_data_dir"),
             str(home / "Projects/src/dlmm-flip-terminal/dlmm_terminal/data"),
+            str(home / "Projects/dlmm-flip-terminal/dlmm_terminal/data"),
             str(home / "dlmm-flip-terminal/dlmm_terminal/data"),
-        ]),
-        "fund_db": _first_existing([
-            settings.get("fund_db"),
+        ])
+        or _find_matching_dir(scan_roots, ["*/dlmm_terminal/data", "*/*/dlmm_terminal/data"], include_keywords=("dlmm",))
+    )
+
+    fund_db = (
+        _resolve_db_override(settings.get("fund_db"), "fund.db")
+        or _first_existing([
             str(home / "Projects/fund/fund.db"),
+            str(home / "Projects/src/fund/fund.db"),
             str(home / "Projects/src/Capstone1/fund/fund.db"),
             str(home / "Capstone1/fund/fund.db"),
-        ]),
+        ])
+        or _find_matching_file(scan_roots, ["*/fund.db", "*/*/fund.db", "*/data/fund.db"], include_keywords=("fund",))
+    )
+
+    return {
+        "rh_wallet_db": rh_db,
+        "rh_terminal_dir": rh_term,
+        "elysium_wallet_db": ely_db,
+        "elysium_terminal_dir": ely_term,
+        "dlmm_data_dir": dlmm_dir,
+        "fund_db": fund_db,
     }
 
 

@@ -246,3 +246,28 @@ def test_lp_pulse_http_routes_and_secret_redaction(tmp_path: Path, monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_discover_paths_smart_scan_and_dir_override(tmp_path: Path, monkeypatch):
+    from cryptomonitor.terminal_bridge import discover_paths
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    # Simulate non-standard Mac mini layout: ~/Projects/rh-wallet-finder/data/wallets.db
+    rh_dir = tmp_path / "Projects" / "rh-wallet-finder" / "data"
+    rh_dir.mkdir(parents=True)
+    rh_db = rh_dir / "wallets.db"
+    rh_db.write_bytes(b"SQLite format 3\x00")
+
+    ely_dir = tmp_path / "Desktop" / "elysium-wallet-finder" / "data"
+    ely_dir.mkdir(parents=True)
+    ely_db = ely_dir / "wallets.db"
+    ely_db.write_bytes(b"SQLite format 3\x00")
+
+    found = discover_paths({})
+    assert found["rh_wallet_db"] == rh_db
+    assert found["elysium_wallet_db"] == ely_db
+
+    # Passing parent repo folder as explicit setting override also resolves to data/wallets.db
+    found_dir = discover_paths({"rh_wallet_db": str(tmp_path / "Projects" / "rh-wallet-finder")})
+    assert found_dir["rh_wallet_db"] == rh_db
+
