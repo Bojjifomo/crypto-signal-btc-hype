@@ -189,3 +189,75 @@ coinmetrics_btc = "https://community-api.coinmetrics.io/v4/timeseries/asset-metr
 defillama_hl_revenue = "https://api.llama.fi/summary/fees/hyperliquid?dataType=dailyHoldersRevenue"
 defillama_hl_fees = "https://api.llama.fi/summary/fees/hyperliquid?dataType=dailyFees"
 coingecko_hype_chart = "https://api.coingecko.com/api/v3/coins/hyperliquid/market_chart?vs_currency=usd&days=365&interval=daily"
+
+[briefing]
+# Always-on Mac mini Briefing, 4-Asset Holdings (BTC/HYPE/SOL/NVDA) & 3-Chain LP Desk
+host = "127.0.0.1"
+port = 8895
+tz_offset_hours = 7
+tz_label = "WIB"
+# Auto-update data setiap 6 jam sekali (21600 detik); manual Refresh selalu tersedia
+fast_refresh_sec = 21600
+slow_refresh_sec = 21600
+ui_poll_sec = 300
+fault_lp_url = "http://localhost:8505"
+
+# Sumber publik tambahan (0 API key, 0 RPC berbayar)
+forexfactory_thisweek = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+forexfactory_nextweek = "https://nfs.faireconomy.media/ff_calendar_nextweek.json"
+tradingview_scanner = "https://scanner.tradingview.com/america/scan"
+yahoo_nvda = "https://query1.finance.yahoo.com/v8/finance/chart/NVDA?range=1y&interval=1d"
+gnews_rss = "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+defillama_chains = "https://api.llama.fi/v2/chains"
+defillama_dex = "https://api.llama.fi/overview/dexs/{slug}?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true"
+defillama_fees = "https://api.llama.fi/overview/fees/{slug}?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true"
+defillama_stables_chains = "https://stablecoins.llama.fi/stablecoinchains"
+geckoterminal_pools = "https://api.geckoterminal.com/api/v2/networks/{network}/pools?page={page}"
+meteora_pools = "https://dlmm.datapi.meteora.ag/pools"
+meteora_portfolio_open = "https://dlmm.datapi.meteora.ag/portfolio/open"
+binance_ticker_24h = "https://data-api.binance.vision/api/v3/ticker/24hr"
+
+# Public RPC opsional hanya untuk baca fee tier Uniswap v4 StateView.getSlot0 (fallback aman kalau timeout)
+rh_public_rpc = "https://rpc.mainnet.chain.robinhood.com"
+rh_state_view = "0xf3334192d15450cdd385c8b70e03f9a6bd9e673b"
+elysium_public_rpc = "https://rpc.elysium.kinetiq.xyz"
+elysium_state_view = "0x27ed73ae0652fdcf71d6793412a7525f32be9dfe"
+
+# Mega-caps + crypto/RH stock-token proxies untuk kalender Earnings
+earnings_tickers = [
+  "NASDAQ:AVGO", "NYSE:ORCL", "NASDAQ:ADBE", "NASDAQ:COST",
+  "NASDAQ:NVDA", "NASDAQ:AAPL", "NASDAQ:MSFT", "NASDAQ:META",
+  "NASDAQ:AMZN", "NASDAQ:GOOGL", "NASDAQ:TSLA", "NASDAQ:AMD",
+  "NASDAQ:PLTR", "NASDAQ:HOOD", "NASDAQ:COIN", "NASDAQ:MSTR"
+]
+
+# Filter pool RH & Elysium (selaras rh_wallet_finder & elysium-wallet-finder)
+evm_min_tvl_usd = 5000
+evm_min_vol24h_usd = 10000
+
+# Filter Meteora DLMM Solana (selaras dlmm-flip-terminal review Nov 2026)
+dlmm_min_tvl_usd = 5000
+dlmm_min_vol24h_usd = 50000
+dlmm_bin_step_min = 20
+dlmm_bin_step_max = 250
+dlmm_bin_step_flag = 100
+dlmm_pump_1h_wait_pct = 5.0
+dlmm_vol_mcap_min = 0.3
+dlmm_vol_mcap_max = 3.0
+dlmm_pool_age_flag_hours = 6.0
+
+[lp_pulse]
+# 3-Chain LP Pulse Census (Liquid Fleet style) — Elysium & RH baca wallets.db lokal (0 RPC),
+# Solana pakai Helius RPC (auto-detect dari dlmm-flip-terminal/.env atau Settings) + Meteora Data API (0 RPC) + opsional Dune API.
+sync_ttl_sec = 21600
+meteora_program_id = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo"
+meteora_datapi_base = "https://dlmm.datapi.meteora.ag"
+benchmark_wallet = "WKX8JSQ7K4XNPHN24MjrDCi8fRVTr4KFkh4aa3TZmpt"
+# Batas hemat CU Helius per siklus 6 jam (~150-300 CU per sync = <0.1% kuota bulanan)
+helius_max_pools_per_sync = 12
+helius_max_wallets_per_sync = 55
+helius_tx_limit_per_pool = 45
+# Batas lookback posisi untuk cache SQLite lokal (hari)
+solana_lookback_days = 10
+# Filter bot/copy-trader (detik hold minimum untuk dianggap LP manusia)
+min_human_hold_sec = 10

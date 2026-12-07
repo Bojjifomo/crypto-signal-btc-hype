@@ -1,0 +1,363 @@
+"""Always-on local HTTP server (stdlib only) untuk Briefing & 3-Chain LP Desk di Mac mini.
+
+Jalan ringan 24/7 tanpa framework berat. Data ditarik di background thread secara berkala
+(fast 5m, slow 30m) sehingga halaman selalu kebuka instan di Mac maupun iPhone (Tailscale).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from cryptomonitor.briefing_data import (
+    add_catalyst,
+    build_briefing_snapshot,
+    delete_catalyst,
+    get_settings,
+    init_briefing_db,
+    list_catalysts,
+    save_settings,
+)
+from cryptomonitor.briefing_ui import render_briefing_html
+from cryptomonitor.lib import connect, repo_root
+from cryptomonitor.lp_pulse import build_lp_pulse_snapshot
+from cryptomonitor.lp_pulse_ui import render_lp_pulse_html
+
+_SECRET_SETTINGS = {"tg_bot_token", "helius_rpc_url", "dune_api_key"}
+
+
+def _redact_settings(s: dict) -> dict:
+    return {k: ("***" if (k in _SECRET_SETTINGS and v) else v) for k, v in s.items()}
+
+
+class BriefingState:
+    """Thread-safe warm snapshot cache + background refresher."""
+
+    def __init__(self, db_path: Path, cfg: dict, dashboard_path: Path | None = None):
+        self.db_path = db_path
+        self.cfg = cfg
+        self.dashboard_path = dashboard_path or (repo_root() / "dashboard.html")
+        self._lock = threading.Lock()
+        self._snapshot: dict | None = None
+        self._pulse_cache: dict[int, dict] = {}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        conn = connect(self.db_path)
+        try:
+            init_briefing_db(conn)
+        finally:
+            conn.close()
+
+    def get_snapshot(self, *, force_fast: bool = False, force_slow: bool = False) -> dict:
+        if not force_fast and not force_slow:
+            with self._lock:
+                if self._snapshot is not None:
+                    return self._snapshot
+        snap = build_briefing_snapshot(
+            self.db_path,
+            self.cfg,
+            force_fast=force_fast,
+            force_slow=force_slow,
+        )
+        with self._lock:
+            self._snapshot = snap
+        return snap
+
+    def get_lp_pulse(self, *, window_hours: int = 24, force_sync: bool = False) -> dict:
+        win = 168 if int(window_hours) >= 168 else 24
+        if not force_sync:
+            with self._lock:
+                cached = self._pulse_cache.get(win)
+                if cached is not None:
+                    return cached
+        snap = build_lp_pulse_snapshot(self.db_path, self.cfg, window_hours=win, force_sync=force_sync)
+        with self._lock:
+            self._pulse_cache[win] = snap
+            if force_sync:
+                self._pulse_cache.pop(168 if win == 24 else 24, None)
+        return snap
+
+    def invalidate_memory(self) -> dict:
+        """Rebuild snapshot quickly from SQLite cache (for catalyst/settings edits)."""
+        with self._lock:
+            self._pulse_cache.clear()
+        return self.get_snapshot(force_fast=False, force_slow=False)
+
+    def start_background(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="briefing-refresher", daemon=True)
+        self._thread.start()
+
+    def stop_background(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        from cryptomonitor.briefing_alerts import run_alert_check
+
+        bcfg = self.cfg.get("briefing", {})
+        interval = max(300, int(bcfg.get("fast_refresh_sec", 21600)))
+        try:
+            snap = self.get_snapshot(force_fast=False, force_slow=False)
+            if (snap.get("settings") or {}).get("tg_configured"):
+                run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
+        except Exception as exc:
+            print(f"[briefing] initial warm load error: {exc}", file=sys.stderr, flush=True)
+        while not self._stop.wait(interval):
+            try:
+                snap = build_briefing_snapshot(self.db_path, self.cfg, force_fast=True, force_slow=True)
+                with self._lock:
+                    self._snapshot = snap
+                try:
+                    self.get_lp_pulse(window_hours=24, force_sync=True)
+                except Exception as pexc:
+                    print(f"[lp-pulse] background 6h sync warning: {pexc}", file=sys.stderr, flush=True)
+                if (snap.get("settings") or {}).get("tg_configured"):
+                    run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
+            except Exception as exc:
+                print(f"[briefing] background 6h refresh error: {exc}", file=sys.stderr, flush=True)
+
+
+def make_handler(state: BriefingState):
+    class BriefingHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            if args and str(args[1]).startswith(("4", "5")):
+                super().log_message(fmt, *args)
+
+        def _send_json(self, obj: dict | list, status: int = HTTPStatus.OK) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_html(self, html: str, status: int = HTTPStatus.OK) -> None:
+            body = html.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json_body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > 256_000:
+                return {}
+            raw = self.rfile.read(length)
+            return json.loads(raw.decode("utf-8"))
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+
+            if path in ("/", "/index.html", "/briefing"):
+                snap = state.get_snapshot()
+                self._send_html(render_briefing_html(snap, static_mode=False))
+                return
+
+            if path in ("/lp-pulse", "/lp-pulse/"):
+                win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
+                pulse = state.get_lp_pulse(window_hours=win_h, force_sync=False)
+                self._send_html(render_lp_pulse_html(pulse, static_mode=False))
+                return
+
+            if path == "/dashboard":
+                if state.dashboard_path.exists():
+                    self._send_html(state.dashboard_path.read_text(encoding="utf-8"))
+                else:
+                    self._send_html(
+                        "<html><body style='font-family:sans-serif;padding:32px;'>"
+                        "<h2>dashboard.html belum dibuat</h2>"
+                        "<p>Jalankan <code>python -m cryptomonitor all</code> terlebih dulu.</p>"
+                        "<p><a href='/'>← Kembali ke Briefing</a></p></body></html>",
+                        status=HTTPStatus.NOT_FOUND,
+                    )
+                return
+
+            if path == "/api/health":
+                self._send_json({"ok": True, "ts": int(time.time())})
+                return
+
+            if path == "/api/briefing":
+                snap = state.get_snapshot()
+                self._send_json(snap)
+                return
+
+            if path == "/api/lp-pulse":
+                win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
+                pulse = state.get_lp_pulse(window_hours=win_h, force_sync=False)
+                self._send_json(pulse)
+                return
+
+            if path == "/api/catalysts":
+                conn = connect(state.db_path)
+                try:
+                    self._send_json({"items": list_catalysts(conn)})
+                finally:
+                    conn.close()
+                return
+
+            if path == "/api/settings":
+                conn = connect(state.db_path)
+                try:
+                    self._send_json(_redact_settings(get_settings(conn, state.cfg)))
+                finally:
+                    conn.close()
+                return
+
+            self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+
+            if path == "/api/refresh":
+                snap = state.get_snapshot(force_fast=True, force_slow=True)
+                self._send_json(snap)
+                return
+
+            if path == "/api/lp-pulse/sync":
+                win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
+                pulse = state.get_lp_pulse(window_hours=win_h, force_sync=True)
+                self._send_json(pulse)
+                return
+
+            if path == "/api/alerts/test":
+                from cryptomonitor.briefing_alerts import send_telegram_message, _tg_creds
+                from cryptomonitor.briefing_conclusions import format_cli_digest
+
+                snap = state.get_snapshot()
+                conn = connect(state.db_path)
+                try:
+                    full_settings = get_settings(conn, state.cfg)
+                finally:
+                    conn.close()
+                tok, cid = _tg_creds(full_settings)
+                digest = format_cli_digest(snap)
+                ok, detail = send_telegram_message(tok, cid, digest)
+                self._send_json({"ok": ok, "detail": detail, "alerts": snap.get("alerts") or []})
+                return
+
+            if path == "/api/catalysts":
+                try:
+                    body = self._read_json_body()
+                except Exception:
+                    self._send_json({"error": "invalid json"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                when_label = (body.get("when_label") or "").strip()
+                title = (body.get("title") or "").strip()
+                if not when_label or not title:
+                    self._send_json({"error": "when_label and title required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                conn = connect(state.db_path)
+                try:
+                    item = add_catalyst(
+                        conn,
+                        when_label=when_label,
+                        title=title,
+                        detail=body.get("detail") or "",
+                        kind=body.get("kind") or "catalyst",
+                        tag=body.get("tag") or "CATALYST",
+                        color=body.get("color") or "amber",
+                    )
+                finally:
+                    conn.close()
+                state.invalidate_memory()
+                self._send_json(item, status=HTTPStatus.CREATED)
+                return
+
+            if path == "/api/settings":
+                try:
+                    body = self._read_json_body()
+                except Exception:
+                    self._send_json({"error": "invalid json"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                conn = connect(state.db_path)
+                try:
+                    saved = save_settings(conn, body)
+                finally:
+                    conn.close()
+                state.invalidate_memory()
+                self._send_json({"ok": True, "settings": _redact_settings(saved)})
+                return
+
+            self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path.startswith("/api/catalysts/"):
+                raw_id = path.rsplit("/", 1)[-1]
+                if not raw_id.isdigit():
+                    self._send_json({"error": "invalid id"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                conn = connect(state.db_path)
+                try:
+                    deleted = delete_catalyst(conn, int(raw_id))
+                finally:
+                    conn.close()
+                state.invalidate_memory()
+                self._send_json({"deleted": deleted})
+                return
+            self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
+
+    return BriefingHandler
+
+
+def write_static_briefing(db_path: Path, cfg: dict, out_path: Path) -> Path:
+    snap = build_briefing_snapshot(db_path, cfg, force_fast=True, force_slow=True)
+    html = render_briefing_html(snap, static_mode=True)
+    out_path.write_text(html, encoding="utf-8")
+    return out_path
+
+
+def run_server(
+    db_path: Path,
+    cfg: dict,
+    *,
+    host: str | None = None,
+    port: int | None = None,
+    open_browser: bool = False,
+) -> int:
+    bcfg = cfg.get("briefing", {})
+    bind_host = host or str(bcfg.get("host", "127.0.0.1"))
+    bind_port = int(port or bcfg.get("port", 8895))
+
+    state = BriefingState(db_path, cfg)
+    print(f"[briefing] memuat data awal (auto-sync tiap 6 jam)...", flush=True)
+    state.get_snapshot()
+    state.start_background()
+
+    server = ThreadingHTTPServer((bind_host, bind_port), make_handler(state))
+    display_host = "localhost" if bind_host in ("127.0.0.1", "0.0.0.0") else bind_host
+    url = f"http://{display_host}:{bind_port}"
+    print(f"[briefing] Always-On LP & Macro Desk aktif di {url} (bind {bind_host}:{bind_port})", flush=True)
+    print(f"[briefing] 3-Chain LP Pulse Poster (Solana/Elysium/RH): {url}/lp-pulse", flush=True)
+    print(f"[briefing] Chart Workstation BTC/HYPE: {url}/dashboard", flush=True)
+    print(f"[briefing] JSON API: {url}/api/briefing & {url}/api/lp-pulse", flush=True)
+
+    if open_browser:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[briefing] dimatikan.", flush=True)
+    finally:
+        state.stop_background()
+        server.server_close()
+    return 0

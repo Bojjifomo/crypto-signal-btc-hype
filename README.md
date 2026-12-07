@@ -31,8 +31,38 @@ python -m cryptomonitor backtest   # hitung ulang v1/v2/siklus/reversal, tulis r
 python -m cryptomonitor score      # skor hari ini, sekalian segarkan laporan
 python -m cryptomonitor zones      # cetak cepat fase reversal, peta zona beli konfluensi, dan rencana limit ladder
 python -m cryptomonitor all        # fetch + backtest + skor
+python -m cryptomonitor serve      # nyalakan Always-On Desk di http://localhost:8895 (auto-sync tiap 6 jam)
+python -m cryptomonitor briefing   # tulis snapshot statis briefing.html dari data live saat ini
+python -m cryptomonitor digest     # cetak Playbook & Konklusi (--send-tg untuk kirim ke Telegram)
+python -m cryptomonitor alert-check --send-tg  # cek & kirim guardrail alert (deduplikasi 6 jam)
+python -m cryptomonitor lp-pulse --sync        # jalankan 3-Chain LP Pulse Census (Elysium/RH wallets.db + Solana Helius RPC)
 ./run.sh
 ```
+
+## Always-On Briefing, Holdings (BTC · HYPE · SOL · NVDA) & 3-Chain LP Desk (Mac mini)
+
+Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui data setiap **6 jam sekali** (plus tombol **↻ Refresh** manual kapan saja):
+
+- **Kesimpulan & Playbook Harian:** posture ringkas + 3 pilar aksi (Holdings, Prioritas LP 3 Chain, Makro/ETF & Guardrail) + banner active alert.
+- **Holdings Chart & Zona DCA (BTC · HYPE · SOL — tanpa budget Rp):** grafik harga SVG 90 hari lengkap dengan pita **Zona DCA #1 (Pullback)** & **Zona DCA #2 (Deep Value)** dari High-Volume Node OHLCV + 20/50/200DMA + swing low 90H, posisi di range 90H, **Berita & Sentimen live (Google News RSS)**, catalyst, serta konklusi aksi per koin (termasuk guard HYPE \$60).
+- **NVDA Holding Spotlight & Mega-Cap Earnings:** panel khusus **NVDA** (grafik 90H + Zona Add #1/#2, P/E, 52W High/Low, Next Earnings & EPS Fcst, cross-check pool stock-token `NVDA/WETH` di RH Chain, berita & sentimen) berdampingan dengan kalender earnings mega-cap & catalyst watchlist.
+- **Forex Factory USD Red + Skenario Dampak ke Crypto:** setiap event USD Red menampilkan **Fcst / Prior** plus skenario **▲ Aktual > Estimasi** vs **▼ Aktual < Estimasi** dampaknya ke Crypto & LP.
+- **In-Depth BTC Spot ETF:** kartu 6 kolom mingguan (`MON–FRI + WEEK`) + **bar chart 1 bulan terakhir (SVG)**, arus 5D/10D/30D/Cumulative, streak harian, rasio hari hijau, dan klasifikasi rezim institusi.
+- **3-Chain LP Pulse & Scanner + Fault-LP Hook (0 RPC berbayar):** DefiLlama TVL/Vol/Fees/Vol-per-TVL + scanner pool live **Robinhood Chain (4663)** & **Elysium (99901)** dengan skor **Pre-Flight (`OK/CAUTION/HIGH RISK`)** dan tombol **`Audit CA →`** ke `Fault-LP-Detector`, plus **Solana Meteora DLMM** memakai aturan **LOTO 28 Nov 2026** (`umur ≥ 6j`, `1h ≤ +5%`, badge `🎯 PICK` & `FLIP OK`).
+- **Halaman Khusus `/lp-pulse` (3-Chain LP Pulse Poster — gaya *The Liquid Fleet*):** poster dark-mode 3 kolom (**Activity + How They Set Up**, **Hold Time Pays + Range Depth/Width Pays + Insight Emas**, **Most Opened Pools + Last 5 Days**) dengan tab **Solana**, **Elysium**, & **Robinhood Chain**, toggle **24H / 7D**, dan **Poster Mode**:
+  - **Elysium & Robinhood Chain:** census on-chain langsung dari `wallets.db` lokal Mac mini (0 RPC tambahan, filter `launch=0` & bot `<10s`).
+  - **Solana (Opsi B — Helius RPC + Meteora Data API):** auto-deteksi `SOLANA_RPC_URL` dari `dlmm-flip-terminal/.env` (atau isi di ⚙ Settings) untuk discover wallet LP publik aktif di top pools (`getProgramAccounts` dataSlice + Helius Enhanced Tx, hemat ~150–300 CU per sync 6 jam) lalu hydrate PnL/hold/depth via Meteora Data API (0 Helius RPC) + hook opsional **Dune Analytics API**.
+- **3 Harness Terintegrasi:**
+  1. **Telegram 6H Digest & Guardrail Alert** (HYPE guard \$60, USD Red < 2,5j, ETF ±\$1B, NVDA gerak ≥4%/earnings, Alchemy RPC ≥85%, IPS LP cap >10%).
+  2. **Interactive Double-Beta Stress Test (`-15%` / `-25% BTC`)** memakai 60H realized beta live (`BTC`, `ETH`, `HYPE`, `SOL`, `NVDA`) untuk mengukur risiko gabungan Spot + LP.
+  3. **Mac mini Cross-Terminal Harness (read-only, 0 RPC)** untuk `rh_wallet_finder`/`rh_terminal`, `elysium-wallet-finder`/`elysium_terminal`, `dlmm-flip-terminal`, dan `fund.db` (hard cap 10% IPS).
+
+- **Double-click di Mac mini:** buka `Buka Briefing.command` → otomatis jalan di `http://localhost:8895` (`http://localhost:8895/lp-pulse` untuk poster LP Pulse; akses iPhone via Tailscale; tidak bentrok dengan `8501`/`8502`/`8891`/`7799`).
+- **Jalan 24/7 otomatis (`launchd` KeepAlive · sync 6 jam):**
+  ```bash
+  ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8895)
+  ./deploy/install_briefing_launchd.sh --remove   # copot
+  ```
 
 Ambang ada di `config.toml`. Jangan digeser cuma biar tabelnya hijau. Kalau lo ubah, tes yang ngunci angka itu (`tests/test_signals.py`, `tests/test_cycle.py`, `tests/test_reversal.py`) harus diubah juga, dan laporan wajib bilang aturannya beda.
 

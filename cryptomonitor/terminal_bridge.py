@@ -1,0 +1,309 @@
+"""Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas.
+
+Membaca file data lokal (SQLite read-only & JSON/JSONL) dari ekosistem terminal lain
+bila terpasang di Mac mini — tanpa pernah memanggil RPC berbayar atau menulis ke DB lain:
+  1. dlmm-flip-terminal   (data/review.json, pnl_log.jsonl, flips.jsonl, rpc_usage.jsonl, config.json)
+  2. rh_wallet_finder     (data/wallets.db — open positions & 7d/30d PnL wallet LP lu)
+  3. rh_terminal          (data/rpc_budget.json, activity_log.jsonl)
+  4. elysium-wallet-finder(data/wallets.db — open positions & 7d/30d PnL wallet LP lu)
+  5. elysium_terminal     (data/rpc_budget.json, activity_log.jsonl)
+  6. fund                 (fund.db — cek porsi sleeve LP Aktif vs hard cap IPS 5–10%)
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+
+def _first_existing(paths: list[str | None]) -> Path | None:
+    for raw in paths:
+        if not raw:
+            continue
+        p = Path(raw).expanduser()
+        if p.exists():
+            return p
+    return None
+
+
+def _tail_jsonl(path: Path, limit: int = 200) -> list[dict]:
+    if not path.is_file():
+        return []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out: list[dict] = []
+    for line in lines[-limit:]:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                out.append(obj)
+        except ValueError:
+            continue
+    return out
+
+
+def _read_json(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _read_evm_wallet_finder_db(db_path: Path, evm_wallet: str = "") -> dict:
+    """Read-only summary from rh_wallet_finder or elysium-wallet-finder wallets.db."""
+    now = time.time()
+    info: dict = {
+        "connected": True,
+        "path": str(db_path),
+        "age_min": max(0, int((now - db_path.stat().st_mtime) / 60)),
+    }
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        try:
+            info["wallets_indexed"] = int(conn.execute("SELECT COUNT(*) FROM wallets").fetchone()[0])
+        except Exception:
+            pass
+        try:
+            row = conn.execute("SELECT MAX(open_ts) AS mx FROM positions").fetchone()
+            if row and row["mx"]:
+                info["last_pos_age_min"] = max(0, int((now - float(row["mx"])) / 60))
+        except Exception:
+            pass
+
+        owner = (evm_wallet or "").strip().lower()
+        if owner:
+            info["wallet_tracked"] = owner[:6] + "…" + owner[-4:]
+            try:
+                open_rows = conn.execute(
+                    "SELECT COUNT(*) AS n, COALESCE(SUM(now_usd), 0) AS val, COALESCE(SUM(fee_usd), 0) AS fees, "
+                    "COALESCE(SUM(pnl_usd), 0) AS pnl FROM positions "
+                    "WHERE LOWER(owner)=? AND (close_ts IS NULL OR close_ts=0) AND valued=1",
+                    (owner,),
+                ).fetchone()
+                if open_rows:
+                    info["open_count"] = int(open_rows["n"] or 0)
+                    info["open_value_usd"] = round(float(open_rows["val"] or 0), 2)
+                    info["open_fee_usd"] = round(float(open_rows["fees"] or 0), 2)
+                    info["open_pnl_usd"] = round(float(open_rows["pnl"] or 0), 2)
+
+                since_7d = int(now - 7 * 86400)
+                c7 = conn.execute(
+                    "SELECT COUNT(*) AS n, SUM(CASE WHEN pnl_usd > 0 THEN 1 ELSE 0 END) AS wins, "
+                    "COALESCE(SUM(fee_usd), 0) AS fees, COALESCE(SUM(pnl_usd), 0) AS pnl "
+                    "FROM positions WHERE LOWER(owner)=? AND close_ts >= ? AND valued=1",
+                    (owner, since_7d),
+                ).fetchone()
+                if c7:
+                    n7 = int(c7["n"] or 0)
+                    info["closed_7d"] = n7
+                    info["win_rate_7d"] = round((int(c7["wins"] or 0) / n7) * 100.0, 1) if n7 > 0 else None
+                    info["fee_7d_usd"] = round(float(c7["fees"] or 0), 2)
+                    info["pnl_7d_usd"] = round(float(c7["pnl"] or 0), 2)
+            except Exception:
+                pass
+    finally:
+        conn.close()
+    return info
+
+
+def _read_evm_terminal_dir(data_dir: Path) -> dict:
+    """Read-only ops telemetry from rh_terminal/data or elysium_terminal/data."""
+    now = time.time()
+    out: dict = {"connected": True, "path": str(data_dir)}
+    budget = _read_json(data_dir / "rpc_budget.json")
+    if budget:
+        used = budget.get("used") or budget.get("alchemy_today") or budget.get("count")
+        cap = budget.get("cap") or budget.get("daily_cap") or 1500
+        if used is not None:
+            out["rpc_used"] = int(used)
+            out["rpc_cap"] = int(cap)
+            out["rpc_pct"] = round((int(used) / max(1, int(cap))) * 100.0, 1)
+
+    acts = _tail_jsonl(data_dir / "activity_log.jsonl", limit=60)
+    if acts:
+        recent_24h = [a for a in acts if float(a.get("ts") or a.get("t") or 0) >= now - 86400]
+        ok_cnt = sum(1 for a in recent_24h if a.get("ok") is True or a.get("status") in ("ok", "confirmed", "success"))
+        fail_cnt = sum(1 for a in recent_24h if a.get("ok") is False or a.get("status") in ("error", "failed", "reverted"))
+        out["tx_24h"] = len(recent_24h)
+        out["tx_ok_24h"] = ok_cnt
+        out["tx_fail_24h"] = fail_cnt
+    return out
+
+
+def _read_dlmm_terminal_dir(data_dir: Path) -> dict:
+    """Read-only PnL, flips, and RPC health from dlmm-flip-terminal/dlmm_terminal/data."""
+    now = time.time()
+    out: dict = {
+        "connected": True,
+        "path": str(data_dir),
+        "age_min": max(0, int((now - data_dir.stat().st_mtime) / 60)),
+    }
+    rev = _read_json(data_dir / "review.json")
+    if rev:
+        out["review_days"] = rev.get("days")
+        entries = rev.get("entries") or []
+        if entries:
+            out["ladders_n"] = len(entries)
+            pnl_sol = sum(float(e.get("pnlSol") or e.get("netPnlSol") or 0.0) for e in entries)
+            fee_sol = sum(float(e.get("feeSol") or e.get("feesSol") or 0.0) for e in entries)
+            wins = sum(1 for e in entries if float(e.get("pnlSol") or e.get("netPnlSol") or 0.0) > 0)
+            out["pnl_sol"] = round(pnl_sol, 2)
+            out["fee_sol"] = round(fee_sol, 2)
+            out["win_rate"] = round((wins / len(entries)) * 100.0, 1)
+        elif isinstance(rev.get("summary"), dict):
+            s = rev["summary"]
+            out["ladders_n"] = s.get("count") or s.get("ladders")
+            out["pnl_sol"] = s.get("pnlSol")
+            out["win_rate"] = s.get("winRate")
+
+    flips = _tail_jsonl(data_dir / "flips.jsonl", limit=100)
+    if flips:
+        flips_24h = [f for f in flips if float(f.get("ts") or f.get("t") or 0) >= now - 86400]
+        out["flips_24h"] = len(flips_24h)
+
+    rpc_logs = _tail_jsonl(data_dir / "rpc_usage.jsonl", limit=300)
+    if rpc_logs:
+        rpc_24h = [r for r in rpc_logs if float(r.get("ts") or r.get("t") or 0) >= now - 86400]
+        out["helius_calls_24h"] = sum(int(r.get("calls") or r.get("n") or 1) for r in rpc_24h)
+
+    # Read config.json bankroll if sibling exists
+    cfg_path = data_dir.parent / "config.json"
+    dcfg = _read_json(cfg_path)
+    if dcfg and isinstance(dcfg.get("position"), dict):
+        out["bankroll_sol"] = dcfg["position"].get("bankrollSol")
+        out["default_size_sol"] = dcfg["position"].get("defaultSizeSol")
+    return out
+
+
+def _read_fund_db(db_path: Path) -> dict:
+    """Read-only IPS sleeve check from Capstone1/fund (percentages only, no raw Rp leaked)."""
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        fx_row = conn.execute("SELECT usd_idr FROM fx ORDER BY day DESC LIMIT 1").fetchone()
+        usd_idr = float(fx_row["usd_idr"]) if fx_row else 16500.0
+
+        rows = conn.execute(
+            """
+            SELECT a.id, a.kind, a.currency, a.sleeve, b.amount
+            FROM accounts a
+            JOIN balances b ON b.account_id = a.id
+            WHERE a.archived = 0
+              AND b.day = (SELECT MAX(b2.day) FROM balances b2 WHERE b2.account_id = a.id)
+            """
+        ).fetchall()
+        sleeve_totals: dict[int, float] = {}
+        net_worth = 0.0
+        for r in rows:
+            amt_idr = float(r["amount"] or 0.0) * (usd_idr if r["currency"] == "USD" else 1.0)
+            if r["kind"] == "debt":
+                amt_idr = -abs(amt_idr)
+            net_worth += amt_idr
+            sl = int(r["sleeve"])
+            sleeve_totals[sl] = sleeve_totals.get(sl, 0.0) + amt_idr
+
+        if net_worth <= 0:
+            return {"connected": True, "path": str(db_path), "has_balances": False}
+
+        crypto_core_pct = round((sleeve_totals.get(2, 0.0) / net_worth) * 100.0, 1)
+        active_lp_pct = round((sleeve_totals.get(4, 0.0) / net_worth) * 100.0, 1)
+        safety_pct = round((sleeve_totals.get(0, 0.0) / net_worth) * 100.0, 1)
+        stable_pct = round((sleeve_totals.get(3, 0.0) / net_worth) * 100.0, 1)
+
+        ips_status = "OVER CAP (>10%)" if active_lp_pct > 10.0 else ("NEAR CAP (8–10%)" if active_lp_pct >= 8.0 else "AMAN (≤10%)")
+        return {
+            "connected": True,
+            "path": str(db_path),
+            "has_balances": True,
+            "crypto_core_pct": crypto_core_pct,
+            "active_lp_pct": active_lp_pct,
+            "safety_pct": safety_pct,
+            "stable_pct": stable_pct,
+            "ips_lp_status": ips_status,
+            "ips_over_cap": active_lp_pct > 10.0,
+        }
+    except Exception:
+        return {"connected": True, "path": str(db_path), "has_balances": False}
+    finally:
+        conn.close()
+
+
+def discover_paths(settings: dict) -> dict[str, Path | None]:
+    """Auto-discover local Mac mini sibling terminal databases and data directories."""
+    home = Path.home()
+    return {
+        "rh_wallet_db": _first_existing([
+            settings.get("rh_wallet_db"),
+            str(home / "Projects/src/Capstone1/rh_wallet_finder/data/wallets.db"),
+            str(home / "Capstone1/rh_wallet_finder/data/wallets.db"),
+        ]),
+        "rh_terminal_dir": _first_existing([
+            settings.get("rh_terminal_dir"),
+            str(home / "Projects/src/Capstone1/rh_terminal/data"),
+            str(home / "Capstone1/rh_terminal/data"),
+        ]),
+        "elysium_wallet_db": _first_existing([
+            settings.get("elysium_wallet_db"),
+            str(home / "Projects/src/elysium-wallet-finder/data/wallets.db"),
+            str(home / "elysium-wallet-finder/data/wallets.db"),
+        ]),
+        "elysium_terminal_dir": _first_existing([
+            settings.get("elysium_terminal_dir"),
+            str(home / "Projects/src/Capstone1/elysium_terminal/data"),
+            str(home / "Capstone1/elysium_terminal/data"),
+        ]),
+        "dlmm_data_dir": _first_existing([
+            settings.get("dlmm_data_dir"),
+            str(home / "Projects/src/dlmm-flip-terminal/dlmm_terminal/data"),
+            str(home / "dlmm-flip-terminal/dlmm_terminal/data"),
+        ]),
+        "fund_db": _first_existing([
+            settings.get("fund_db"),
+            str(home / "Projects/fund/fund.db"),
+            str(home / "Projects/src/Capstone1/fund/fund.db"),
+            str(home / "Capstone1/fund/fund.db"),
+        ]),
+    }
+
+
+def read_all_terminals(settings: dict) -> dict:
+    """Discover and read all sibling Mac mini terminal databases/logs (0 RPC, read-only)."""
+    evm_wallet = settings.get("evm_lp_wallet", "")
+    paths = discover_paths(settings)
+    rh_db = paths["rh_wallet_db"]
+    rh_term_dir = paths["rh_terminal_dir"]
+    ely_db = paths["elysium_wallet_db"]
+    ely_term_dir = paths["elysium_terminal_dir"]
+    dlmm_dir = paths["dlmm_data_dir"]
+    fund_db = paths["fund_db"]
+
+    rh_info = _read_evm_wallet_finder_db(rh_db, evm_wallet) if rh_db else {"connected": False}
+    if rh_term_dir:
+        rh_info["terminal"] = _read_evm_terminal_dir(rh_term_dir)
+
+    ely_info = _read_evm_wallet_finder_db(ely_db, evm_wallet) if ely_db else {"connected": False}
+    if ely_term_dir:
+        ely_info["terminal"] = _read_evm_terminal_dir(ely_term_dir)
+
+    dlmm_info = _read_dlmm_terminal_dir(dlmm_dir) if dlmm_dir else {"connected": False}
+    fund_info = _read_fund_db(fund_db) if fund_db else {"connected": False}
+
+    connected_count = sum(1 for x in (rh_info, ely_info, dlmm_info, fund_info) if x.get("connected"))
+    return {
+        "connected_count": connected_count,
+        "rh": rh_info,
+        "elysium": ely_info,
+        "dlmm": dlmm_info,
+        "fund": fund_info,
+    }
