@@ -45,6 +45,7 @@ class BriefingState:
         self.cfg = cfg
         self.dashboard_path = dashboard_path or (repo_root() / "dashboard.html")
         self._lock = threading.Lock()
+        self._fetch_lock = threading.Lock()
         self._snapshot: dict | None = None
         self._pulse_cache: dict[int, dict] = {}
         self._stop = threading.Event()
@@ -56,20 +57,29 @@ class BriefingState:
         finally:
             conn.close()
 
+    def has_warm_snapshot(self) -> bool:
+        with self._lock:
+            return self._snapshot is not None
+
     def get_snapshot(self, *, force_fast: bool = False, force_slow: bool = False) -> dict:
         if not force_fast and not force_slow:
             with self._lock:
                 if self._snapshot is not None:
                     return self._snapshot
-        snap = build_briefing_snapshot(
-            self.db_path,
-            self.cfg,
-            force_fast=force_fast,
-            force_slow=force_slow,
-        )
-        with self._lock:
-            self._snapshot = snap
-        return snap
+        with self._fetch_lock:
+            if not force_fast and not force_slow:
+                with self._lock:
+                    if self._snapshot is not None:
+                        return self._snapshot
+            snap = build_briefing_snapshot(
+                self.db_path,
+                self.cfg,
+                force_fast=force_fast,
+                force_slow=force_slow,
+            )
+            with self._lock:
+                self._snapshot = snap
+            return snap
 
     def get_lp_pulse(self, *, window_hours: int = 24, force_sync: bool = False) -> dict:
         win = 168 if int(window_hours) >= 168 else 24
@@ -88,6 +98,7 @@ class BriefingState:
     def invalidate_memory(self) -> dict:
         """Rebuild snapshot quickly from SQLite cache (for catalyst/settings edits)."""
         with self._lock:
+            self._snapshot = None
             self._pulse_cache.clear()
         return self.get_snapshot(force_fast=False, force_slow=False)
 
@@ -108,15 +119,14 @@ class BriefingState:
         interval = max(300, int(bcfg.get("fast_refresh_sec", 21600)))
         try:
             snap = self.get_snapshot(force_fast=False, force_slow=False)
+            print("[briefing] data awal siap.", flush=True)
             if (snap.get("settings") or {}).get("tg_configured"):
                 run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
         except Exception as exc:
             print(f"[briefing] initial warm load error: {exc}", file=sys.stderr, flush=True)
         while not self._stop.wait(interval):
             try:
-                snap = build_briefing_snapshot(self.db_path, self.cfg, force_fast=True, force_slow=True)
-                with self._lock:
-                    self._snapshot = snap
+                snap = self.get_snapshot(force_fast=True, force_slow=True)
                 try:
                     self.get_lp_pulse(window_hours=24, force_sync=True)
                 except Exception as pexc:
@@ -125,6 +135,15 @@ class BriefingState:
                     run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
             except Exception as exc:
                 print(f"[briefing] background 6h refresh error: {exc}", file=sys.stderr, flush=True)
+
+
+_WARMUP_HTML = """<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="3"><title>Memuat Briefing Desk…</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#EAE4DA;color:#181715;font-family:-apple-system,sans-serif;}
+.box{background:#fff;border:1px solid #E5DFD3;border-top:4px solid #169869;border-radius:16px;padding:28px 32px;max-width:440px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,0.06);}
+h2{margin:0 0 8px;font-size:18px;}p{margin:0;color:#524E47;font-size:13.5px;line-height:1.5;}</style></head>
+<body><div class="box"><h2>Memuat Data Live Perdana…</h2>
+<p>Menarik data BTC · HYPE · SOL · NVDA · IHSG · Forex Factory · BTC ETF · 3-Chain LP.<br>Halaman otomatis terbuka dalam beberapa detik.</p></div></body></html>"""
 
 
 def make_handler(state: BriefingState):
@@ -164,6 +183,9 @@ def make_handler(state: BriefingState):
             qs = parse_qs(parsed.query)
 
             if path in ("/", "/index.html", "/briefing"):
+                if not state.has_warm_snapshot() and state._thread and state._thread.is_alive():
+                    self._send_html(_WARMUP_HTML)
+                    return
                 snap = state.get_snapshot()
                 self._send_html(render_briefing_html(snap, static_mode=False))
                 return
@@ -338,17 +360,15 @@ def run_server(
     bind_port = int(port or bcfg.get("port", 8800))
 
     state = BriefingState(db_path, cfg)
-    print(f"[briefing] memuat data awal (auto-sync tiap 6 jam)...", flush=True)
-    state.get_snapshot()
-    state.start_background()
-
     server = ThreadingHTTPServer((bind_host, bind_port), make_handler(state))
+    state.start_background()
     display_host = "localhost" if bind_host in ("127.0.0.1", "0.0.0.0") else bind_host
     url = f"http://{display_host}:{bind_port}"
     print(f"[briefing] Always-On LP & Macro Desk aktif di {url} (bind {bind_host}:{bind_port})", flush=True)
     print(f"[briefing] 3-Chain LP Pulse Poster (Solana/Elysium/RH): {url}/lp-pulse", flush=True)
     print(f"[briefing] Chart Workstation BTC/HYPE: {url}/dashboard", flush=True)
     print(f"[briefing] JSON API: {url}/api/briefing & {url}/api/lp-pulse", flush=True)
+    print("[briefing] menarik data awal di background (auto-sync tiap 6 jam)...", flush=True)
 
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
