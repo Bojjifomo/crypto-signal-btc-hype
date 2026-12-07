@@ -123,6 +123,30 @@ def evaluate_alert_triggers(snapshot: dict) -> list[dict]:
             "body": "Alokasi LP aktif melebihi hard cap 10% di FUND_MANAGER.md — tarik profit ke Core/Safety.",
         })
 
+    # 7. IHSG Exit & Re-Entry Watch (Re-Entry Ready >=4/5 OR Rupiah/IHSG Stress)
+    ihsg_d = snapshot.get("ihsg") or {}
+    ihsg_rd = ihsg_d.get("readiness") or {}
+    ihsg_idx = ihsg_d.get("ihsg") or {}
+    ihsg_fx = ihsg_d.get("usdidr") or {}
+    if ihsg_rd.get("score") is not None and int(ihsg_rd["score"]) >= 4:
+        alerts.append({
+            "key": f"ihsg_reentry_{time.strftime('%Y-%m-%d')}",
+            "severity": "INFO",
+            "title": f"IHSG Siap Re-Entry ({ihsg_rd['score']}/5): {ihsg_idx.get('price', 0):,.0f}",
+            "body": ihsg_rd.get("action") or "Struktur IHSG, Big-4 Bank & arus asing selaras — siap cicil bertahap.",
+        })
+    elif (
+        (ihsg_fx.get("dist_52w_hi_pct") is not None and float(ihsg_fx["dist_52w_hi_pct"]) >= -1.2)
+        or (ihsg_idx.get("change_1d") is not None and float(ihsg_idx["change_1d"]) <= -2.5)
+    ):
+        idr_px = ihsg_fx.get("price")
+        alerts.append({
+            "key": f"ihsg_idr_stress_{time.strftime('%Y-%m-%d')}",
+            "severity": "WARNING",
+            "title": f"IHSG / Rupiah Stress: USD/IDR Rp {idr_px:,.0f}" if idr_px else f"IHSG Turun Tajam ({ihsg_idx.get('change_1d', 0):+.1f}%)",
+            "body": f"IHSG {ihsg_idx.get('price', 0):,.0f} ({ihsg_idx.get('change_1d', 0):+.1f}% 1H) · Skor Re-Entry {ihsg_rd.get('score', 0)}/5. Pertahankan kas IHSG sampai tekanan Rupiah & MSCI mereda.",
+        })
+
     return alerts
 
 

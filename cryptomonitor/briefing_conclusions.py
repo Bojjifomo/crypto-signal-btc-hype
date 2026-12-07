@@ -320,20 +320,40 @@ def synthesize_conclusions(snapshot: dict) -> dict:
         posture, posture_tone = "CONSTRUCTIVE · LP & HOLD AKTIF", "green"
         headline = "Makro & volatilitas terkendali — nyaman jalankan LP aktif di chain paling efisien sambil pantau zona pullback."
 
+    ihsg_d = snapshot.get("ihsg") or {}
+    ihsg_idx = ihsg_d.get("ihsg") or {}
+    ihsg_rd = ihsg_d.get("readiness") or {}
+    ihsg_fx = ihsg_d.get("usdidr") or {}
+    ihsg_ff = ihsg_d.get("foreign_flow") or {}
+    if ihsg_idx.get("price"):
+        ihsg_play_txt = (
+            f"IHSG {ihsg_idx['price']:,.0f} (-{ihsg_idx.get('drawdown_52w_pct', 0):.1f}% 52W) · "
+            f"Skor Re-Entry {ihsg_rd.get('score', 0)}/5 ({ihsg_rd.get('verdict', '–')}) · "
+            f"USD/IDR Rp {ihsg_fx.get('price', 0):,.0f} · {ihsg_ff.get('label', '–')}."
+        )
+        ihsg_section_txt = ihsg_rd.get("action") or ihsg_play_txt
+    else:
+        ihsg_play_txt = "Data IHSG belum tersedia."
+        ihsg_section_txt = "Data IHSG belum tersedia."
+
     playbook = [
         {
-            "label": "1. Holdings (BTC · HYPE · SOL · NVDA)",
+            "label": "1. Crypto & US (BTC · HYPE · SOL · NVDA)",
             "text": (
                 f"BTC: {coin_conclusions['BTC']['badge']} · HYPE: {coin_conclusions['HYPE']['badge']} · "
                 f"SOL: {coin_conclusions['SOL']['badge']} · NVDA: {coin_conclusions['NVDA']['badge']}."
             ),
         },
         {
-            "label": "2. Prioritas LP 3 Chain",
+            "label": "2. IHSG Exit & Re-Entry Watch",
+            "text": ihsg_play_txt,
+        },
+        {
+            "label": "3. Prioritas LP 3 Chain",
             "text": " ".join(lp_lines[:2]),
         },
         {
-            "label": "3. Makro, ETF & Guardrail",
+            "label": "4. Makro, ETF & Guardrail",
             "text": " ".join(macro_notes[:1]) + (f" {etf_parts[0]}" if etf_parts else ""),
         },
     ]
@@ -344,6 +364,7 @@ def synthesize_conclusions(snapshot: dict) -> dict:
         "sections": {
             "macro_etf": " ".join(macro_notes),
             "etf_indepth": " ".join(etf_parts),
+            "ihsg": ihsg_section_txt,
             "chains_lp": " ".join(lp_lines),
             "terminals": " ".join(term_alerts),
         },
@@ -356,6 +377,11 @@ def format_cli_digest(snapshot: dict) -> str:
     ex = conc.get("executive") or {}
     holdings = snapshot.get("holdings") or {}
     nvda = snapshot.get("nvda") or {}
+    ihsg_d = snapshot.get("ihsg") or {}
+    ihsg_idx = ihsg_d.get("ihsg") or {}
+    ihsg_rd = ihsg_d.get("readiness") or {}
+    ihsg_fx = ihsg_d.get("usdidr") or {}
+    ihsg_eido = ihsg_d.get("eido") or {}
     etf = ((snapshot.get("sections") or {}).get("etf") or {}).get("data") or {}
     chains = ((snapshot.get("sections") or {}).get("chains") or {}).get("data") or []
     alerts = snapshot.get("alerts") or []
@@ -396,6 +422,19 @@ def format_cli_digest(snapshot: dict) -> str:
             f"Z1 {_fmt_p(z1.get('low'))}–{_fmt_p(z1.get('high'))}"
         )
         lines.append(f"       -> {nv.get('action', '')}")
+
+    if ihsg_idx.get("price"):
+        lines.append("")
+        lines.append(
+            f"IHSG EXIT / RE-ENTRY WATCH: {ihsg_idx['price']:,.0f} ({ihsg_idx.get('change_1d', 0):+.1f}% 1D, "
+            f"-{ihsg_idx.get('drawdown_52w_pct', 0):.1f}% 52W) | Skor {ihsg_rd.get('score', 0)}/5 [{ihsg_rd.get('verdict', '–')}]"
+        )
+        lines.append(
+            f"  USD/IDR Rp {ihsg_fx.get('price', 0):,.0f} ({ihsg_fx.get('stress_state', '–')}) | "
+            f"EIDO ${ihsg_eido.get('price', 0):.2f} ({ihsg_eido.get('change_1m', 0):+.1f}% 1M) | "
+            f"{(ihsg_d.get('foreign_flow') or {}).get('label', '–')}"
+        )
+        lines.append(f"  -> {ihsg_rd.get('action', '')}")
 
     if etf.get("trailing_5d_m") is not None:
         lines.append("")

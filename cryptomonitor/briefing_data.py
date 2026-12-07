@@ -897,6 +897,11 @@ def fetch_market_regime(cfg: dict) -> dict:
         return {"value": cur, "label": cls, "delta_7d": cur - prev_7}
 
     def _get_fx():
+        from cryptomonitor.briefing_ihsg import fetch_usdidr_tv
+
+        tv_fx = fetch_usdidr_tv(timeout=8)
+        if tv_fx and tv_fx.get("price"):
+            return round(float(tv_fx["price"]), 0)
         url = sources.get("yahoo_usdidr", "https://query1.finance.yahoo.com/v8/finance/chart/USDIDR=X")
         data = _http_get_json(url, timeout=8)
         meta = data["chart"]["result"][0]["meta"]
@@ -2133,6 +2138,8 @@ def build_briefing_snapshot(
         now_utc = datetime.now(timezone.utc)
         now_local = now_utc.astimezone(_tz(tz_offset))
 
+        from cryptomonitor.briefing_ihsg import fetch_ihsg_desk
+
         jobs = {
             "macro": (slow_ttl, force_slow, lambda: fetch_macro_calendar(cfg, tz_offset, tz_label)),
             "earnings": (slow_ttl, force_slow, lambda: fetch_earnings(cfg, custom_tickers or None, tz_offset)),
@@ -2140,6 +2147,7 @@ def build_briefing_snapshot(
             "regime": (fast_ttl, force_fast, lambda: fetch_market_regime(cfg)),
             "holdings_deep": (slow_ttl, force_slow, lambda: fetch_three_coin_deep(cfg)),
             "nvda": (slow_ttl, force_slow, lambda: fetch_nvda_deep(cfg)),
+            "ihsg": (slow_ttl, force_slow, fetch_ihsg_desk),
             "news": (slow_ttl, force_slow, lambda: fetch_all_news(cfg)),
             "chains": (slow_ttl, force_slow, lambda: fetch_chain_pulse(cfg)),
             "pools_rh": (fast_ttl, force_fast, lambda: fetch_evm_pools(cfg, network="robinhood", chain_key="rh")),
@@ -2158,7 +2166,7 @@ def build_briefing_snapshot(
                 to_run[name] = (cached, fn)
 
         if to_run:
-            with ThreadPoolExecutor(max_workers=10) as ex:
+            with ThreadPoolExecutor(max_workers=12) as ex:
                 futs = {name: ex.submit(fn) for name, (_, fn) in to_run.items()}
                 for name, fut in futs.items():
                     cached, _ = to_run[name]
@@ -2180,6 +2188,14 @@ def build_briefing_snapshot(
         terminals = read_all_terminals(settings)
         news_data = sections["news"].get("data") or {}
         deep_data = sections["holdings_deep"].get("data") or {}
+        ihsg_data = sections["ihsg"].get("data") or {}
+
+        # Backfill regime usdidr from TradingView FX_IDC if cached regime lacked it
+        reg_d = sections["regime"].get("data")
+        if isinstance(reg_d, dict) and not reg_d.get("usdidr"):
+            idr_px = ((ihsg_data.get("usdidr") or {}).get("price"))
+            if idr_px:
+                reg_d["usdidr"] = round(float(idr_px), 0)
 
         holdings = _merge_holdings(
             core,
@@ -2201,6 +2217,7 @@ def build_briefing_snapshot(
         # Realized 60d betas vs BTC for Double-Beta Stress Test
         betas = dict(deep_data.get("_betas") or {"BTC": 1.0, "ETH": 1.15, "HYPE": 1.10, "SOL": 1.35})
         betas["NVDA"] = 0.65
+        betas["IHSG"] = 0.35
 
         # Override fault_lp_url dynamically if changed in settings
         fault_base = (settings.get("fault_lp_url") or "http://localhost:8505").rstrip("/")
@@ -2229,6 +2246,11 @@ def build_briefing_snapshot(
 
         if nvda.get("price"):
             digest_parts.append(f"NVDA ${nvda['price']:.0f} ({nvda.get('change_24h', 0):+.1f}%)")
+
+        ihsg_idx = ihsg_data.get("ihsg") or {}
+        if ihsg_idx.get("price"):
+            rd = ihsg_data.get("readiness") or {}
+            digest_parts.append(f"IHSG {ihsg_idx['price']:,.0f} ({rd.get('score', 0)}/5)")
 
         etf_d = sections["etf"].get("data") or {}
         if etf_d.get("week_total_m") is not None:
@@ -2279,6 +2301,7 @@ def build_briefing_snapshot(
             "core": core,
             "holdings": holdings,
             "nvda": nvda,
+            "ihsg": ihsg_data,
             "betas": betas,
             "terminals": terminals,
             "bridges": terminals,

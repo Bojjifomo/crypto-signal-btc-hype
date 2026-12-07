@@ -201,11 +201,27 @@ body {{
 /* --- Executive Playbook --- */
 .exec-card {{ border-left: 4px solid var(--rule); }}
 .exec-headline {{ font-size: 15.5px; font-weight: 680; color: var(--ink); margin-bottom: 13px; line-height: 1.45; }}
-.playbook-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }}
-@media (max-width: 820px) {{ .playbook-grid {{ grid-template-columns: 1fr; }} }}
+.playbook-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }}
+@media (max-width: 780px) {{ .playbook-grid {{ grid-template-columns: 1fr; }} }}
 .play-item {{ background: var(--surface-alt); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; }}
 .play-label {{ font-size: 10.5px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 5px; }}
 .play-text {{ font-size: 12.5px; color: var(--ink); line-height: 1.48; }}
+
+/* --- IHSG Exit & Re-Entry Watch --- */
+.ihsg-kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }}
+@media (max-width: 860px) {{ .ihsg-kpi-grid {{ grid-template-columns: repeat(2, 1fr); }} }}
+@media (max-width: 520px) {{ .ihsg-kpi-grid {{ grid-template-columns: 1fr; }} }}
+.ihsg-kpi {{ background: var(--surface-alt); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; display: flex; flex-direction: column; gap: 4px; }}
+.ihsg-kpi-val {{ font-family: var(--mono); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }}
+.ihsg-check-grid {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }}
+@media (max-width: 900px) {{ .ihsg-check-grid {{ grid-template-columns: repeat(2, 1fr); }} }}
+@media (max-width: 520px) {{ .ihsg-check-grid {{ grid-template-columns: 1fr; }} }}
+.ihsg-chk {{ background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 11.5px; line-height: 1.38; }}
+.ihsg-chk.pass {{ border-left: 3px solid var(--green); }}
+.ihsg-chk.warn {{ border-left: 3px solid var(--amber); }}
+.ihsg-chk.fail {{ border-left: 3px solid var(--red); }}
+.ihsg-news-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }}
+@media (max-width: 860px) {{ .ihsg-news-grid {{ grid-template-columns: 1fr; }} }}
 
 .conclusion-box {{
   margin-top: 13px; padding: 11px 14px; border-radius: 12px;
@@ -428,6 +444,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
         <button id="btnViewCard" onclick="setView('card')">Week Card</button>
       </div>
       <a class="btn btn-primary" id="btnLpPulse" href="/lp-pulse" style="text-decoration:none;">⚡ LP Pulse</a>
+      <button class="btn" id="btnCopyDig" onclick="copyDigest()" title="Copy 6H Digest">📋 Copy</button>
       <button class="btn" id="btnAddCat" onclick="openModal('catModal')">+ Catalyst</button>
       <button class="btn" id="btnRefresh" onclick="triggerRefresh()"><span id="refreshIcon">↻</span> Refresh</button>
       <button class="btn" id="btnSettings" onclick="openModal('settingsModal')" title="Settings &amp; Telegram">⚙</button>
@@ -439,7 +456,8 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
 <nav class="nav-strip desk-only" aria-label="Section jump">
   <a class="nav-chip" href="#sec-playbook">Playbook</a>
   <a class="nav-chip" href="#sec-holdings">BTC · HYPE · SOL</a>
-  <a class="nav-chip" href="#sec-stocks">NVDA &amp; Stocks</a>
+  <a class="nav-chip" href="#sec-stocks">NVDA &amp; US</a>
+  <a class="nav-chip" href="#sec-ihsg">IHSG &amp; Asing</a>
   <a class="nav-chip" href="#sec-macro">Forex Factory</a>
   <a class="nav-chip" href="#sec-etf">BTC Spot ETF</a>
   <a class="nav-chip" href="#sec-lp">3-Chain LP</a>
@@ -457,7 +475,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
       <div class="card-kicker"><span class="dot dot-green"></span> KESIMPULAN &amp; PLAYBOOK HARI INI</div>
       <div class="card-meta" id="execMeta"></div>
     </div>
-    <div class="exec-headline" id="execHeadline">Menyusun analisa lintas makro, 4 aset hold (BTC · HYPE · SOL · NVDA), dan 3 chain LP…</div>
+    <div class="exec-headline" id="execHeadline">Menyusun analisa lintas makro, 4 aset hold (BTC · HYPE · SOL · NVDA), IHSG Watch, dan 3 chain LP…</div>
     <div class="playbook-grid" id="playbookGrid"></div>
   </section>
 
@@ -495,6 +513,20 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- 3B. IHSG Exit & Re-Entry Watch (Asing, MSCI, Politik, Big-Cap IDX) -->
+  <section class="card desk-only" id="sec-ihsg">
+    <div class="card-head">
+      <div class="card-kicker"><span class="dot dot-red"></span> IHSG EXIT &amp; RE-ENTRY WATCH · ARUS ASING · MSCI · POLITIK · BIG-CAP IDX</div>
+      <div class="card-meta" id="ihsgMeta">IDX · EIDO · USD/IDR</div>
+    </div>
+    <div class="ihsg-kpi-grid" id="ihsgKpis"></div>
+    <div class="ihsg-check-grid" id="ihsgChecks"></div>
+    <div class="chart-box" id="ihsgLevelMap" style="margin-bottom:12px;"></div>
+    <div class="tbl-wrap" id="ihsgBigCaps"></div>
+    <div class="ihsg-news-grid" id="ihsgNewsGrid"></div>
+    <div class="conclusion-box" id="ihsgConclusion"></div>
   </section>
 
   <!-- 4. Inline Event Pills -->
@@ -577,7 +609,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
     <div class="stress-grid" style="margin-bottom:16px;">
       <div>
         <div class="muted" style="font-size:12px;margin-bottom:8px;">
-          Masukkan estimasi nilai posisi dalam USD (tersimpan lokal di browser) untuk menghitung <strong>Beta Efektif &amp; Risiko Double-Beta</strong> (Spot + LP) pakai 60H realized beta live:
+          Masukkan estimasi nilai posisi dalam USD (tersimpan lokal di browser) untuk menghitung <strong>Beta Efektif &amp; Risiko Double-Beta</strong> (Spot + LP + IHSG) pakai 60H realized beta live:
           <span class="mono" id="betaStrip"></span>
         </div>
         <div class="stress-inputs">
@@ -585,6 +617,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
           <div class="s-inp"><label>Spot HYPE ($)</label><input type="number" id="stHype" value="10000" step="500" oninput="calcStress()"></div>
           <div class="s-inp"><label>Spot SOL ($)</label><input type="number" id="stSol" value="10000" step="500" oninput="calcStress()"></div>
           <div class="s-inp"><label>Spot NVDA ($)</label><input type="number" id="stNvda" value="10000" step="500" oninput="calcStress()"></div>
+          <div class="s-inp"><label>IHSG Equity ($)</label><input type="number" id="stIhsg" value="0" step="500" oninput="calcStress()"></div>
           <div class="s-inp"><label>LP Stable-Only (USDG/USDC $)</label><input type="number" id="stLpStable" value="4000" step="500" oninput="calcStress()"></div>
           <div class="s-inp"><label>LP RH ETH-Pair ($)</label><input type="number" id="stLpEth" value="2000" step="500" oninput="calcStress()"></div>
           <div class="s-inp"><label>LP Elysium HYPE-Pair ($)</label><input type="number" id="stLpHype" value="2000" step="500" oninput="calcStress()"></div>
@@ -759,10 +792,11 @@ function buildPriceSvg(series, z1, z2, sma20, riskPrice, meta) {{
       return `<line x1="${{mx}}" y1="20" x2="${{mx}}" y2="56" stroke="${{col}}" stroke-width="1.3" stroke-dasharray="2,2"/><text x="${{mx}}" y="${{ly}}" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" fill="${{col}}">${{lbl}}</text>`;
     }}).join('');
     const px = xOf(meta.price).toFixed(1);
+    const fVal = v => meta.symbol === 'COMPOSITE' ? fmtIdr(v) : fmtPx(v);
     return `
       <div class="chart-legend">
         <span><span class="lg-dot" style="background:rgba(27,135,68,0.5)"></span>Z1 <span class="lg-dot" style="background:rgba(35,91,196,0.5);margin-left:5px;"></span>Z2 <span class="lg-dot" style="background:#BD7210;margin-left:5px;"></span>SMA20/50/200</span>
-        <span>52W: ${{fmtPx(meta.low_52w)}}–${{fmtPx(meta.high_52w)}}</span>
+        <span>52W: ${{fVal(meta.low_52w)}}–${{fVal(meta.high_52w)}}</span>
       </div>
       <svg viewBox="0 0 ${{W}} ${{H}}" width="100%" height="88" style="display:block;overflow:visible;">
         <rect x="${{padX}}" y="34" width="${{W - padX * 2}}" height="8" rx="4" fill="var(--surface-muted)" stroke="var(--border-strong)" stroke-width="0.8"/>
@@ -770,8 +804,8 @@ function buildPriceSvg(series, z1, z2, sma20, riskPrice, meta) {{
         ${{markers}}
         <line x1="${{px}}" y1="18" x2="${{px}}" y2="58" stroke="var(--ink)" stroke-width="2"/>
         <circle cx="${{px}}" cy="38" r="4.5" fill="var(--rule)" stroke="var(--surface)" stroke-width="1.5"/>
-        <text x="${{padX}}" y="84" font-size="8.5" font-family="ui-monospace,monospace" fill="var(--ink-3)">${{fmtPx(meta.low_52w || minV)}}</text>
-        <text x="${{W - padX}}" y="84" text-anchor="end" font-size="8.5" font-family="ui-monospace,monospace" fill="var(--ink-3)">${{fmtPx(meta.high_52w || maxV)}}</text>
+        <text x="${{padX}}" y="84" font-size="8.5" font-family="ui-monospace,monospace" fill="var(--ink-3)">${{fVal(meta.low_52w || minV)}}</text>
+        <text x="${{W - padX}}" y="84" text-anchor="end" font-size="8.5" font-family="ui-monospace,monospace" fill="var(--ink-3)">${{fVal(meta.high_52w || maxV)}}</text>
       </svg>`;
   }}
   const W = 280, H = 98, padT = 8, padB = 8;
@@ -1045,10 +1079,131 @@ function renderNvdaAndStocks() {{
   }}
 }}
 
+function fmtIdr(v) {{
+  if (v == null || isNaN(v)) return '–';
+  return Number(v).toLocaleString('id-ID', {{maximumFractionDigits: 0}});
+}}
+
+function renderIhsg() {{
+  const d = DATA.ihsg;
+  const kpiEl = document.getElementById('ihsgKpis');
+  const chkEl = document.getElementById('ihsgChecks');
+  const mapEl = document.getElementById('ihsgLevelMap');
+  const capEl = document.getElementById('ihsgBigCaps');
+  const newsEl = document.getElementById('ihsgNewsGrid');
+  const concEl = document.getElementById('ihsgConclusion');
+  if (!d || !d.ihsg?.price) {{
+    kpiEl.innerHTML = `<div class="empty-msg">Data IHSG belum tersedia.</div>`;
+    chkEl.innerHTML = ''; mapEl.innerHTML = ''; capEl.innerHTML = ''; newsEl.innerHTML = ''; concEl.innerHTML = '';
+    return;
+  }}
+  const idx = d.ihsg, eido = d.eido || {{}}, fx = d.usdidr || {{}}, ff = d.foreign_flow || {{}}, rd = d.readiness || {{}}, msciNxt = d.msci_next_review || {{}};
+  document.getElementById('ihsgMeta').innerHTML =
+    `<span class="badge ${{toneBadge(rd.tone)}}">RE-ENTRY ${{rd.score ?? 0}}/${{rd.max_score ?? 5}} · ${{esc(rd.verdict || '–')}}</span>` +
+    (msciNxt.label ? `<span>${{esc(msciNxt.label)}} (~${{esc(msciNxt.days_away)}}h lagi)</span>` : '');
+
+  kpiEl.innerHTML = `
+    <div class="ihsg-kpi">
+      <div class="play-label">IHSG (IDX Composite)</div>
+      <div class="ihsg-kpi-val">${{fmtIdr(idx.price)}}</div>
+      <div class="mono" style="font-size:11.5px;">
+        <span class="${{clsSign(idx.change_1d)}}">${{fmtPct(idx.change_1d)}} 1d</span> ·
+        <span class="${{clsSign(idx.change_1m)}}">${{fmtPct(idx.change_1m)}} 1m</span> ·
+        <span class="neg">-${{idx.drawdown_52w_pct ?? '–'}}% 52W</span>
+      </div>
+      <div class="muted mono" style="font-size:11px;">SMA20 ${{fmtIdr(idx.sma20)}} · RSI ${{idx.rsi14 ?? '–'}}</div>
+    </div>
+    <div class="ihsg-kpi">
+      <div class="play-label">Proxy Asing · EIDO ETF</div>
+      <div class="ihsg-kpi-val">${{eido.price ? '$' + Number(eido.price).toFixed(2) : '–'}}</div>
+      <div class="mono" style="font-size:11.5px;">
+        <span class="${{clsSign(eido.change_1d)}}">${{fmtPct(eido.change_1d)}} 1d</span> ·
+        <span class="${{clsSign(eido.change_1m)}}">${{fmtPct(eido.change_1m)}} 1m</span> ·
+        <span class="${{clsSign(eido.change_ytd)}}">${{fmtPct(eido.change_ytd)}} YTD</span>
+      </div>
+      <div class="muted mono" style="font-size:11px;">SMA20 ${{eido.sma20 ? '$'+eido.sma20 : '–'}} · Vol ${{eido.vol_ratio ? eido.vol_ratio+'×' : '–'}}</div>
+    </div>
+    <div class="ihsg-kpi">
+      <div class="play-label">USD/IDR Stress Barometer</div>
+      <div class="ihsg-kpi-val">Rp ${{fmtIdr(fx.price)}}</div>
+      <div><span class="badge ${{toneBadge(fx.stress_tone)}}">${{esc(fx.stress_state || '–')}}</span></div>
+      <div class="muted mono" style="font-size:11px;">1m ${{fmtPct(fx.change_1m)}} · 52W Hi Rp ${{fmtIdr(fx.high_52w)}}</div>
+    </div>
+    <div class="ihsg-kpi">
+      <div class="play-label">Arus Asing &amp; MSCI Review</div>
+      <div><span class="badge ${{toneBadge(ff.tone)}}">${{esc(ff.label || '–')}}</span></div>
+      <div class="mono" style="font-size:11.5px;margin-top:2px;">Headline: <strong class="pos">${{ff.buy_hits ?? 0}} Net Buy</strong> vs <strong class="neg">${{ff.sell_hits ?? 0}} Net Sell</strong></div>
+      <div class="muted mono" style="font-size:11px;">Next: ${{esc(msciNxt.label || '–')}} (${{esc(msciNxt.effective || '–')}})</div>
+    </div>`;
+
+  // 5-Point Re-Entry Readiness Checklist
+  chkEl.innerHTML = (rd.checks || []).map(c => `
+    <div class="ihsg-chk ${{c.pass ? 'pass' : (c.tone === 'amber' ? 'warn' : 'fail')}}">
+      <div style="font-weight:750;margin-bottom:3px;">${{c.pass ? '✓' : '✕'}} ${{esc(c.label)}}</div>
+      <div class="muted">${{esc(c.detail)}}</div>
+    </div>`).join('');
+
+  // Visual 52W + SMA20/50/200 + Re-Entry Zones Level Map for IHSG
+  mapEl.innerHTML = buildPriceSvg([], idx.dca_zone_1, idx.dca_zone_2, idx.sma20, null, idx);
+
+  // Big-Cap IDX Price Action & Valuation Table
+  const caps = d.bigcaps || [];
+  capEl.innerHTML = caps.length ? `
+    <table class="ed">
+      <thead>
+        <tr>
+          <th>Big-Cap IDX</th>
+          <th class="r">Harga (Rp)</th>
+          <th class="r">1D / 1M</th>
+          <th class="r">-52W Hi</th>
+          <th class="r">P/E · P/BV</th>
+          <th class="r">RSI</th>
+          <th class="r">Zona Re-Entry #1</th>
+          <th>Price Action</th>
+        </tr>
+      </thead>
+      <tbody>${{caps.map(b => {{
+        const z1 = b.dca_zone_1 || {{}};
+        return `
+          <tr>
+            <td><strong>${{esc(b.symbol)}}</strong>${{b.is_bank4 ? ' <span class="badge b-blue">BANK4</span>' : ''}}<div class="muted" style="font-size:11px;">${{esc((b.name||'').slice(0,28))}}</div></td>
+            <td class="r mono"><strong>${{fmtIdr(b.price)}}</strong></td>
+            <td class="r mono"><span class="${{clsSign(b.change_1d)}}">${{fmtPct(b.change_1d)}}</span><div class="${{clsSign(b.change_1m)}}" style="font-size:11px;">${{fmtPct(b.change_1m)}} 1m</div></td>
+            <td class="r mono neg">-${{b.drawdown_52w_pct ?? '–'}}%</td>
+            <td class="r mono">${{b.pe_ttm != null ? b.pe_ttm+'×' : '–'}} · <strong>${{b.pbv != null ? b.pbv+'×' : '–'}}</strong></td>
+            <td class="r mono">${{b.rsi14 ?? '–'}}</td>
+            <td class="r mono">${{fmtIdr(z1.low)}}–${{fmtIdr(z1.high)}}<div class="muted" style="font-size:10.5px;">${{esc(z1.label||'')}}</div></td>
+            <td><span class="badge ${{toneBadge(b.pa_tone)}}">${{esc(b.pa_status || '–')}}</span></td>
+          </tr>`;
+      }}).join('')}}</tbody>
+    </table>` : '';
+
+  // 3-Track Indonesian Catalyst & News Feed
+  function idNewsBox(title, badgeTxt, badgeTone, items) {{
+    const rows = (items || []).slice(0, 3).map(n => {{
+      const dotCls = n.signal === 'inflow' ? 'sdot-bull' : (n.signal === 'outflow' ? 'sdot-bear' : 'sdot-neut');
+      const amt = n.amount_hint ? ` <span class="badge b-blue">${{esc(n.amount_hint)}}</span>` : '';
+      return `<div class="news-item"><span class="sdot ${{dotCls}}"></span><div><a href="${{esc(n.url)}}" target="_blank" rel="noopener">${{esc(n.title)}}</a>${{amt}}<span class="muted mono" style="font-size:10.5px;"> · ${{esc(n.source)}} ${{esc(n.age)}}</span></div></div>`;
+    }}).join('') || `<div class="muted" style="font-size:11.5px;">Belum ada berita terbaru.</div>`;
+    return `<div class="news-box"><div class="news-head"><span>${{esc(title)}}</span><span class="badge ${{toneBadge(badgeTone)}}">${{esc(badgeTxt)}}</span></div>${{rows}}</div>`;
+  }}
+  newsEl.innerHTML =
+    idNewsBox('Arus Asing (Net Buy / Sell)', ff.label || 'ASING', ff.tone || 'amber', ff.items) +
+    idNewsBox('Catalyst MSCI Indonesia', msciNxt.label || 'MSCI', 'red', d.msci_news) +
+    idNewsBox('Politik, Fiskal & Rupiah', fx.stress_tone === 'red' ? 'IDR STRESS' : 'WATCH', fx.stress_tone || 'amber', d.political_news);
+
+  concEl.innerHTML = `<strong>Konklusi &amp; Aksi IHSG (Exit → Re-Entry):</strong> ${{esc(rd.action || '–')}}`;
+}}
+
 function renderPills() {{
   const pills = [];
   if (DATA.moons?.length) pills.push(`<div class="epill"><strong>${{esc(DATA.moons[0].label)}}</strong><span>· ${{esc(DATA.moons[0].when_local)}}</span></div>`);
   if (DATA.us_session) pills.push(`<div class="epill ${{DATA.us_session.risk==='ok'?'epill-green':'epill-blue'}}"><strong>RH Stock Session</strong><span>· ${{esc(DATA.us_session.label)}} · ${{esc(DATA.us_session.next_transition)}}</span></div>`);
+  if (DATA.ihsg?.readiness) {{
+    const rd = DATA.ihsg.readiness;
+    const cls = rd.tone === 'green' ? 'epill-green' : (rd.tone === 'red' ? 'epill-red' : '');
+    pills.push(`<div class="epill ${{cls}}"><strong>IHSG Re-Entry</strong><span>· ${{rd.score}}/${{rd.max_score}} · ${{esc(rd.verdict)}}</span></div>`);
+  }}
   for (const c of (DATA.catalysts || []).filter(x => x.kind === 'pill')) {{
     const cls = c.color === 'blue' ? 'epill-blue' : (c.color === 'green' ? 'epill-green' : (c.color === 'red' ? 'epill-red' : ''));
     const del = `<button class="epill-del" onclick="deleteCatalyst(${{c.id}})">×</button>`;
@@ -1077,7 +1232,7 @@ function renderMacro() {{
     <table class="ed">
       <thead>
         <tr>
-          <th style="width:130px;">When (${{esc(d.tz_label)}})</th>
+          <th style="width:136px;">When (${{esc(d.tz_label)}})</th>
           <th style="width:185px;">Event</th>
           <th class="r" style="width:92px;">Fcst / Prior</th>
           <th>▲ Aktual &gt; Estimasi (ke Crypto)</th>
@@ -1086,9 +1241,16 @@ function renderMacro() {{
       </thead>
       <tbody>${{rows.map(r => {{
         const sc = r.scenario || {{above_tone:'mixed',above:'–',below_tone:'mixed',below:'–'}};
+        const hrs = r.hours_away;
+        let cd = '';
+        if (!r.passed && hrs != null && hrs >= 0) {{
+          const cdTxt = hrs < 24 ? `${{hrs.toFixed(1)}}j lagi` : `${{(hrs/24).toFixed(1)}}h lagi`;
+          const cdCls = hrs <= 3 ? 'b-red' : (hrs <= 24 ? 'b-amber' : 'b-neutral');
+          cd = `<div style="margin-top:3px;"><span class="badge ${{cdCls}}" style="font-size:10px;padding:1px 6px;">${{hrs <= 3 ? '⚡ ' : ''}}${{cdTxt}}</span></div>`;
+        }}
         return `
           <tr class="${{r.passed ? 'passed' : ''}}">
-            <td class="when-cell mono">${{esc(r.when_local)}}</td>
+            <td class="when-cell mono">${{esc(r.when_local)}}${{cd}}</td>
             <td>${{r.impact === 'Medium' ? '<span class="badge b-amber" style="margin-right:4px;">MED</span>' : ''}}<strong>${{esc(r.title)}}</strong></td>
             <td class="r mono"><div><strong>${{esc(r.forecast)}}</strong></div><div class="muted" style="font-size:11px;">prev ${{esc(r.previous)}}</div></td>
             <td class="scen-cell">${{scenTag(sc.above_tone, '▲')}}${{esc(sc.above)}}</td>
@@ -1281,22 +1443,22 @@ function loadStressSaved() {{
     const raw = localStorage.getItem('desk_stress_v3');
     if (!raw) return;
     const obj = JSON.parse(raw);
-    for (const k of ['stBtc','stHype','stSol','stNvda','stLpStable','stLpEth','stLpHype','stLpSol']) {{
+    for (const k of ['stBtc','stHype','stSol','stNvda','stIhsg','stLpStable','stLpEth','stLpHype','stLpSol']) {{
       if (obj[k] != null && document.getElementById(k)) document.getElementById(k).value = obj[k];
     }}
   }} catch (e) {{}}
 }}
 function calcStress() {{
-  const b = DATA.betas || {{BTC:1.0, ETH:1.15, HYPE:1.1, SOL:1.35, NVDA:0.65}};
-  document.getElementById('betaStrip').textContent = `BTC 1.0× · ETH ${{b.ETH}}× · HYPE ${{b.HYPE}}× · SOL ${{b.SOL}}× · NVDA ${{b.NVDA}}×`;
+  const b = DATA.betas || {{BTC:1.0, ETH:1.15, HYPE:1.1, SOL:1.35, NVDA:0.65, IHSG:0.35}};
+  document.getElementById('betaStrip').textContent = `BTC 1.0× · ETH ${{b.ETH}}× · HYPE ${{b.HYPE}}× · SOL ${{b.SOL}}× · NVDA ${{b.NVDA}}× · IHSG ${{b.IHSG ?? 0.35}}×`;
   const val = id => Math.max(0, Number(document.getElementById(id)?.value || 0));
   const v = {{
-    stBtc: val('stBtc'), stHype: val('stHype'), stSol: val('stSol'), stNvda: val('stNvda'),
+    stBtc: val('stBtc'), stHype: val('stHype'), stSol: val('stSol'), stNvda: val('stNvda'), stIhsg: val('stIhsg'),
     stLpStable: val('stLpStable'), stLpEth: val('stLpEth'), stLpHype: val('stLpHype'), stLpSol: val('stLpSol'),
   }};
   try {{ localStorage.setItem('desk_stress_v3', JSON.stringify(v)); }} catch (e) {{}}
 
-  const totalSpot = v.stBtc + v.stHype + v.stSol + v.stNvda;
+  const totalSpot = v.stBtc + v.stHype + v.stSol + v.stNvda + v.stIhsg;
   const totalLp = v.stLpStable + v.stLpEth + v.stLpHype + v.stLpSol;
   const total = totalSpot + totalLp;
   if (total <= 0) {{
@@ -1306,7 +1468,7 @@ function calcStress() {{
 
   // Effective Beta: single-sided quote LP carries quote beta + ~0.35x altcoin IL drag on crashes
   const effBetaNum =
-    v.stBtc * 1.0 + v.stHype * (b.HYPE || 1.1) + v.stSol * (b.SOL || 1.35) + v.stNvda * (b.NVDA || 0.65) +
+    v.stBtc * 1.0 + v.stHype * (b.HYPE || 1.1) + v.stSol * (b.SOL || 1.35) + v.stNvda * (b.NVDA || 0.65) + v.stIhsg * (b.IHSG ?? 0.35) +
     v.stLpStable * 0.45 + v.stLpEth * ((b.ETH || 1.15) + 0.35) + v.stLpHype * ((b.HYPE || 1.1) + 0.35) + v.stLpSol * ((b.SOL || 1.35) + 0.40);
   const effBeta = effBetaNum / total;
   const loss15 = total * 0.15 * effBeta;
@@ -1343,6 +1505,24 @@ function calcStress() {{
     </div>
     <div style="font-size:12px;line-height:1.48;color:var(--ink);"><strong>Konklusi Stress Test:</strong> ${{advice}}</div>
   `;
+}}
+
+function copyDigest() {{
+  if (!DATA) return;
+  const ex = DATA.conclusions?.executive || {{}};
+  const lines = [
+    `[${{DATA.week_label || ''}}] ${{ex.posture || ''}} — ${{DATA.generated_local || ''}}`,
+    ex.headline || '',
+    '',
+    ...(ex.playbook || []).map(p => `• ${{p.label}}: ${{p.text}}`),
+    '',
+    `Digest: ${{DATA.footer_digest || ''}}`,
+  ];
+  const txt = lines.join('\\n');
+  const btn = document.getElementById('btnCopyDig');
+  const done = () => {{ if (btn) {{ const old = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(() => btn.textContent = old, 1600); }} }};
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => alert(txt));
+  else alert(txt);
 }}
 
 function renderTerminals() {{
@@ -1392,6 +1572,7 @@ function renderAll() {{
   renderExecutive();
   renderHoldings();
   renderNvdaAndStocks();
+  renderIhsg();
   renderPills();
   renderMacro();
   renderEtf();

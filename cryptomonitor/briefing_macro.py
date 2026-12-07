@@ -135,19 +135,29 @@ BEAR_WORDS = {
 }
 
 NEWS_QUERIES = {
-    "BTC": "Bitcoin BTC crypto market when:3d",
-    "HYPE": "Hyperliquid HYPE token crypto when:7d",
-    "SOL": "Solana SOL crypto DeFi when:3d",
-    "NVDA": "NVDA Nvidia stock AI earnings when:3d",
+    "BTC": '("Bitcoin" OR "BTC ETF") market when:3d',
+    "HYPE": '("Hyperliquid" OR "HYPE token" OR "Elysium") crypto when:7d',
+    "SOL": '("Solana" OR "Meteora" OR "Firedancer") crypto when:4d',
+    "NVDA": '("Nvidia" OR "NVDA") stock AI when:3d',
+}
+
+RELEVANCE_TERMS = {
+    "BTC": ("bitcoin", "btc", "ibit", "fbtc", "satoshi", "microstrategy", "strategy"),
+    "HYPE": ("hyperliquid", "hype", "elysium", "kinetiq"),
+    "SOL": ("solana", "meteora", "firedancer", "jito", "jupiter", "sol "),
+    "NVDA": ("nvidia", "nvda", "blackwell", "rubin", "jensen", "cuda"),
 }
 
 JUNK_TITLE_SUBSTRS = (
     "META_TITLE_QUOTE",
+    "Live Price, News, Chart",
+    "Price Today",
     "What Could $1,000",
     "If You Invested $1,000",
     "Should You Buy",
     "Price Prediction 2030",
     "Price Prediction 2040",
+    "xStock",
 )
 
 
@@ -218,6 +228,7 @@ def fetch_asset_news(symbol: str, cfg: dict, max_items: int = 4) -> dict:
     seen_titles: set[str] = set()
     items: list[dict] = []
 
+    rel_terms = RELEVANCE_TERMS.get(symbol)
     for node in root.findall(".//item"):
         raw_title = (node.findtext("title") or "").strip()
         if not raw_title or any(bad.lower() in raw_title.lower() for bad in JUNK_TITLE_SUBSTRS):
@@ -231,6 +242,8 @@ def fetch_asset_news(symbol: str, cfg: dict, max_items: int = 4) -> dict:
                 clean_title = head.strip()
                 if not source:
                     source = tail.strip()
+        if rel_terms and not any(t in clean_title.lower() for t in rel_terms):
+            continue
         norm = re.sub(r"[^a-z0-9]+", "", clean_title.lower())[:48]
         if norm in seen_titles:
             continue
