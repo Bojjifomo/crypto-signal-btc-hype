@@ -284,6 +284,23 @@ def synthesize_conclusions(snapshot: dict) -> dict:
 
     # --- Terminals & Guardrail Conclusion ---
     term_alerts: list[str] = []
+    lp_term = terms.get("lp_terminal") or {}
+    lp_alpha = terms.get("lp_alpha") or {}
+    if lp_term.get("connected"):
+        if lp_term.get("n_30d"):
+            wr = lp_term.get("win_rate_30d")
+            wr_txt = f", WR {wr:.0f}%" if wr is not None else ""
+            term_alerts.append(
+                f"LP-Terminal 30H ({lp_term['n_30d']} trade): {lp_term.get('pnl_30d_usd', 0):+,.2f} USD{wr_txt}."
+            )
+        if lp_term.get("tx_fail_24h", 0) > 0:
+            term_alerts.append(
+                f"⚠️ LP-Terminal {lp_term['tx_fail_24h']}/{lp_term.get('tx_24h', 0)} tx gagal 24H terakhir."
+            )
+    if lp_alpha.get("available"):
+        term_alerts.append(
+            f"LP Net Alpha: {lp_alpha['net_alpha_usd']:+,.2f} USD ({lp_alpha['verdict']}, infra -${lp_alpha['est_infra_cost_usd']:.0f})."
+        )
     fund = terms.get("fund") or {}
     if fund.get("connected") and fund.get("has_balances"):
         lp_pct = fund.get("active_lp_pct", 0.0)
@@ -299,7 +316,7 @@ def synthesize_conclusions(snapshot: dict) -> dict:
     if dlmm_t.get("connected") and dlmm_t.get("pnl_sol") is not None:
         term_alerts.append(f"DLMM Review ({dlmm_t.get('review_days') or 30}H): {dlmm_t['pnl_sol']:+.2f} SOL (WR {dlmm_t.get('win_rate', 0):.0f}%).")
     if not term_alerts:
-        term_alerts.append("Auto-update setiap 6 jam · Harness read-only siap membaca wallets.db RH/Elysium, review.json DLMM, rpc_budget.json, & fund.db begitu berjalan di Mac mini.")
+        term_alerts.append("Auto-update setiap 6 jam · Harness read-only siap membaca LP-Terminal (journal.jsonl), wallets.db RH/Elysium, review.json DLMM, & fund.db begitu berjalan di Mac mini.")
 
     # --- Executive Posture ---
     high_vol_cnt = sum(1 for a in (regime.get("assets") or []) if a.get("lp_tone") == "red")

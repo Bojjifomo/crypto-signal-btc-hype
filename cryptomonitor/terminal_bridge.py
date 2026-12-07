@@ -2,6 +2,7 @@
 
 Membaca file data lokal (SQLite read-only & JSON/JSONL) dari ekosistem terminal lain
 bila terpasang di Mac mini — tanpa pernah memanggil RPC berbayar atau menulis ke DB lain:
+  0. LP-Terminal          (data/journal.jsonl, data/activity_log.jsonl, data/<chain>/) [PRIMARY]
   1. dlmm-flip-terminal   (data/review.json, pnl_log.jsonl, flips.jsonl, rpc_usage.jsonl, config.json)
   2. rh_wallet_finder     (data/wallets.db — open positions & 7d/30d PnL wallet LP lu)
   3. rh_terminal          (data/rpc_budget.json, activity_log.jsonl)
@@ -347,6 +348,175 @@ def _find_matching_dir(
     return matches[0]
 
 
+def _read_lp_terminal_dir(data_dir: Path, days: int = 30) -> dict:
+    """Read-only multi-chain journal & activity telemetry from unified LP-Terminal/data."""
+    now = time.time()
+    out: dict = {
+        "connected": True,
+        "path": str(data_dir),
+        "age_min": max(0, int((now - data_dir.stat().st_mtime) / 60)),
+        "window_days": days,
+    }
+
+    # 1. Unified multi-chain trade journal (data/journal.jsonl)
+    j_path = data_dir / "journal.jsonl"
+    if j_path.is_file():
+        rows: list[dict] = []
+        try:
+            for ln in j_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                ln = ln.strip()
+                if not ln:
+                    continue
+                try:
+                    obj = json.loads(ln)
+                    if isinstance(obj, dict):
+                        rows.append(obj)
+                except ValueError:
+                    continue
+        except OSError:
+            rows = []
+
+        cut = now - days * 86400
+        valid_all = [r for r in rows if r.get("pnlUsd") is not None or r.get("pnlPct") is not None]
+        valid_win = [r for r in valid_all if _parse_ts(r.get("ts")) >= cut]
+
+        out["all_time_n"] = len(valid_all)
+        out["all_time_pnl_usd"] = round(sum(float(r.get("pnlUsd") or 0.0) for r in valid_all), 2)
+        out["n_30d"] = len(valid_win)
+        out["pnl_30d_usd"] = round(sum(float(r.get("pnlUsd") or 0.0) for r in valid_win), 2)
+        out["deposit_30d_usd"] = round(sum(float(r.get("depositUsd") or 0.0) for r in valid_win), 2)
+
+        wins_30d = sum(
+            1 for r in valid_win
+            if float(r.get("pnlUsd") if r.get("pnlUsd") is not None else (r.get("pnlPct") or 0.0)) > 0
+        )
+        out["win_rate_30d"] = round((wins_30d / len(valid_win)) * 100.0, 1) if valid_win else None
+        pcts = [float(r["pnlPct"]) for r in valid_win if r.get("pnlPct") is not None]
+        out["avg_pct_30d"] = round(sum(pcts) / len(pcts), 2) if pcts else None
+
+        by_chain: dict[str, dict] = {}
+        for ch in ("elysium", "rh", "solana"):
+            ch_rows = [r for r in valid_win if str(r.get("chain") or "").lower() == ch]
+            if not ch_rows:
+                continue
+            ch_wins = sum(
+                1 for r in ch_rows
+                if float(r.get("pnlUsd") if r.get("pnlUsd") is not None else (r.get("pnlPct") or 0.0)) > 0
+            )
+            by_chain[ch] = {
+                "n": len(ch_rows),
+                "pnl_usd": round(sum(float(r.get("pnlUsd") or 0.0) for r in ch_rows), 2),
+                "deposit_usd": round(sum(float(r.get("depositUsd") or 0.0) for r in ch_rows), 2),
+                "win_rate": round((ch_wins / len(ch_rows)) * 100.0, 1),
+            }
+        out["chains"] = by_chain
+
+    # 2. Unified live activity log (data/activity_log.jsonl)
+    acts = _tail_jsonl(data_dir / "activity_log.jsonl", limit=120)
+    if acts:
+        recent_24h = [
+            a for a in acts
+            if _parse_ts(a.get("endedAt") or a.get("startedAt") or a.get("ts") or a.get("time")) >= now - 86400
+        ]
+        ok_cnt = sum(1 for a in recent_24h if a.get("status") in ("ok", "done", "confirmed", "success") or a.get("ok") is True)
+        fail_cnt = sum(1 for a in recent_24h if a.get("status") in ("failed", "error", "reverted") or a.get("ok") is False)
+        running_cnt = sum(1 for a in acts if a.get("status") == "running")
+        out["tx_24h"] = len(recent_24h)
+        out["tx_ok_24h"] = ok_cnt
+        out["tx_fail_24h"] = fail_cnt
+        out["running_now"] = running_cnt
+
+    # 3. Optional per-chain RPC budget/usage overlays under data/<chain>/
+    rpc_summary: dict[str, dict] = {}
+    for ch in ("elysium", "rh", "solana"):
+        ch_dir = data_dir / ch
+        if not ch_dir.is_dir():
+            continue
+        budget = _read_json(ch_dir / "rpc_budget.json")
+        if budget:
+            used = budget.get("used") or budget.get("alchemy_today") or budget.get("count")
+            cap = budget.get("cap") or budget.get("daily_cap") or 1500
+            if used is not None:
+                try:
+                    rpc_summary[ch] = {
+                        "rpc_used": int(used),
+                        "rpc_cap": int(cap),
+                        "rpc_pct": round((int(used) / max(1, int(cap))) * 100.0, 1),
+                    }
+                except (TypeError, ValueError):
+                    pass
+    if rpc_summary:
+        out["rpc"] = rpc_summary
+
+    return out
+
+
+def _compute_lp_alpha(lp_term: dict, rh: dict, elysium: dict, dlmm: dict, settings: dict) -> dict:
+    """Estimate 30D LP Net Alpha (gross LP PnL minus monthly RPC/power infra cost)."""
+    try:
+        infra_cost_usd = max(0.0, float(settings.get("lp_monthly_infra_usd") or 0.0))
+    except (TypeError, ValueError):
+        infra_cost_usd = 0.0
+
+    source = "none"
+    gross_usd: float | None = None
+    trades_n = 0
+
+    if lp_term.get("connected") and lp_term.get("n_30d", 0) > 0:
+        source = "lp_terminal_journal_30d"
+        gross_usd = float(lp_term.get("pnl_30d_usd") or 0.0)
+        trades_n = int(lp_term.get("n_30d") or 0)
+    else:
+        # Fallback to 7d wallet finder PnL if LP-Terminal journal is empty/unconnected
+        parts = []
+        for obj in (rh, elysium):
+            if obj.get("connected") and obj.get("pnl_7d_usd") is not None:
+                parts.append(float(obj["pnl_7d_usd"]))
+                trades_n += int(obj.get("closed_7d") or 0)
+        if parts:
+            source = "wallet_finder_7d_fallback"
+            gross_usd = round(sum(parts), 2)
+
+    if gross_usd is None:
+        return {
+            "available": False,
+            "source": source,
+            "est_infra_cost_30d_usd": round(infra_cost_usd, 2),
+        }
+
+    # Pro-rate infra cost if source is only 7d fallback
+    cost_applied = round(infra_cost_usd * (7.0 / 30.0), 2) if source == "wallet_finder_7d_fallback" else round(infra_cost_usd, 2)
+    net_usd = round(gross_usd - cost_applied, 2)
+    if net_usd > 25.0:
+        verdict = "POSITIVE ALPHA"
+    elif net_usd < -25.0:
+        verdict = "NEGATIVE ALPHA"
+    else:
+        verdict = "BREAKEVEN"
+
+    return {
+        "available": True,
+        "source": source,
+        "trades_n": trades_n,
+        "gross_pnl_usd": round(gross_usd, 2),
+        "est_infra_cost_usd": cost_applied,
+        "net_alpha_usd": net_usd,
+        "verdict": verdict,
+    }
+
+
+def _resolve_lp_terminal_dir(raw: str | None) -> Path | None:
+    """Resolve explicit LP-Terminal repo or data directory path."""
+    if not raw or not str(raw).strip():
+        return None
+    p = Path(str(raw).strip()).expanduser()
+    if p.is_dir():
+        if (p / "data").is_dir() and not (p / "journal.jsonl").is_file():
+            return p / "data"
+        return p
+    return None
+
+
 def discover_paths(settings: dict) -> dict[str, Path | None]:
     """Auto-discover local Mac mini sibling terminal databases and data directories."""
     home = Path.home()
@@ -361,6 +531,17 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     ]
     db_pats = ["*/data/wallets.db", "*/*/data/wallets.db", "*/wallets.db", "*/*/wallets.db"]
     dir_pats = ["*/data", "*/*/data"]
+
+    lp_term_dir = (
+        _resolve_lp_terminal_dir(settings.get("lp_terminal_dir"))
+        or _first_existing([
+            str(home / "Projects/src/LP-Terminal/data"),
+            str(home / "Projects/LP-Terminal/data"),
+            str(home / "LP-Terminal/data"),
+            str(home / "Projects/src/lp-terminal/data"),
+        ])
+        or _find_matching_dir(scan_roots, dir_pats, include_keywords=("lp-terminal", "lp_terminal"))
+    )
 
     rh_db = (
         _resolve_db_override(settings.get("rh_wallet_db"), "wallets.db")
@@ -400,6 +581,7 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     rh_term = (
         _first_existing([
             settings.get("rh_terminal_dir"),
+            str(lp_term_dir / "rh") if lp_term_dir and (lp_term_dir / "rh").is_dir() else None,
             str(home / "Projects/src/Capstone1/rh_terminal/data"),
             str(home / "Projects/src/rh_terminal/data"),
             str(home / "Projects/rh_terminal/data"),
@@ -411,6 +593,7 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     ely_term = (
         _first_existing([
             settings.get("elysium_terminal_dir"),
+            str(lp_term_dir / "elysium") if lp_term_dir and (lp_term_dir / "elysium").is_dir() else None,
             str(home / "Projects/src/Capstone1/elysium_terminal/data"),
             str(home / "Projects/src/elysium_terminal/data"),
             str(home / "Projects/elysium_terminal/data"),
@@ -422,6 +605,7 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     dlmm_dir = (
         _first_existing([
             settings.get("dlmm_data_dir"),
+            str(lp_term_dir / "solana") if lp_term_dir and (lp_term_dir / "solana").is_dir() else None,
             str(home / "Projects/src/dlmm-flip-terminal/dlmm_terminal/data"),
             str(home / "Projects/dlmm-flip-terminal/dlmm_terminal/data"),
             str(home / "dlmm-flip-terminal/dlmm_terminal/data"),
@@ -441,6 +625,7 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     )
 
     return {
+        "lp_terminal_dir": lp_term_dir,
         "rh_wallet_db": rh_db,
         "rh_terminal_dir": rh_term,
         "elysium_wallet_db": ely_db,
@@ -463,12 +648,15 @@ def read_all_terminals(settings: dict) -> dict:
     """Discover and read all sibling Mac mini terminal databases/logs (0 RPC, read-only)."""
     evm_wallet = settings.get("evm_lp_wallet", "")
     paths = discover_paths(settings)
+    lp_term_dir = paths["lp_terminal_dir"]
     rh_db = paths["rh_wallet_db"]
     rh_term_dir = paths["rh_terminal_dir"]
     ely_db = paths["elysium_wallet_db"]
     ely_term_dir = paths["elysium_terminal_dir"]
     dlmm_dir = paths["dlmm_data_dir"]
     fund_db = paths["fund_db"]
+
+    lp_term_info = _safe_read(_read_lp_terminal_dir, lp_term_dir) if lp_term_dir else {"connected": False}
 
     rh_info = _safe_read(_read_evm_wallet_finder_db, rh_db, evm_wallet) if rh_db else {"connected": False}
     if rh_term_dir:
@@ -481,9 +669,15 @@ def read_all_terminals(settings: dict) -> dict:
     dlmm_info = _safe_read(_read_dlmm_terminal_dir, dlmm_dir) if dlmm_dir else {"connected": False}
     fund_info = _safe_read(_read_fund_db, fund_db) if fund_db else {"connected": False}
 
-    connected_count = sum(1 for x in (rh_info, ely_info, dlmm_info, fund_info) if x.get("connected"))
+    lp_alpha = _compute_lp_alpha(lp_term_info, rh_info, ely_info, dlmm_info, settings)
+
+    connected_count = sum(
+        1 for x in (lp_term_info, rh_info, ely_info, dlmm_info, fund_info) if x.get("connected")
+    )
     return {
         "connected_count": connected_count,
+        "lp_terminal": lp_term_info,
+        "lp_alpha": lp_alpha,
         "rh": rh_info,
         "elysium": ely_info,
         "dlmm": dlmm_info,

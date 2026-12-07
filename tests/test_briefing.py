@@ -341,5 +341,74 @@ def test_static_html_render():
     html = render_briefing_html({"week_label": "7 – 11 Dec"}, static_mode=True)
     assert "STATIC_MODE = true" in html
     assert "7 – 11 Dec" in html
+    assert "LP-Terminal (3-Chain)" in html
+
+
+def test_lp_terminal_unified_bridge_and_alpha(tmp_path: Path):
+    import time
+    from cryptomonitor.briefing_conclusions import synthesize_conclusions
+    from cryptomonitor.terminal_bridge import read_all_terminals
+
+    now = time.time()
+    lp_data = tmp_path / "LP-Terminal" / "data"
+    lp_data.mkdir(parents=True)
+
+    # Unified multi-chain journal.jsonl (2 recent wins, 1 recent loss, 1 old trade outside 30d window)
+    journal_rows = [
+        {"ts": now - 3600, "chain": "elysium", "symbol": "HYPE", "depositUsd": 1000, "pnlUsd": 180.0, "pnlPct": 18.0},
+        {"ts": now - 7200, "chain": "solana", "symbol": "BONK", "depositUsd": 800, "pnlUsd": 95.0, "pnlPct": 11.8},
+        {"ts": now - 86400, "chain": "rh", "symbol": "NVDA", "depositUsd": 500, "pnlUsd": -45.0, "pnlPct": -9.0},
+        {"ts": now - 45 * 86400, "chain": "elysium", "symbol": "OLD", "depositUsd": 500, "pnlUsd": 500.0, "pnlPct": 100.0},
+    ]
+    (lp_data / "journal.jsonl").write_text("\n".join(json.dumps(r) for r in journal_rows) + "\n")
+
+    # Unified activity_log.jsonl (2 ok, 1 failed in last 24h)
+    acts = [
+        {"id": 1, "chain": "elysium", "kind": "claim", "status": "ok", "startedAt": now - 1800, "endedAt": now - 1790},
+        {"id": 2, "chain": "solana", "kind": "open", "status": "done", "startedAt": now - 900, "endedAt": now - 890},
+        {"id": 3, "chain": "rh", "kind": "swap", "status": "failed", "startedAt": now - 300, "endedAt": now - 295},
+    ]
+    (lp_data / "activity_log.jsonl").write_text("\n".join(json.dumps(a) for a in acts) + "\n")
+
+    # Per-chain RPC budget overlay inside LP-Terminal/data/rh/
+    (lp_data / "rh").mkdir()
+    (lp_data / "rh" / "rpc_budget.json").write_text(json.dumps({"used": 120, "cap": 1500}))
+
+    terms = read_all_terminals({
+        "lp_terminal_dir": str(tmp_path / "LP-Terminal"),  # test parent repo auto-resolution to /data
+        "lp_monthly_infra_usd": "60",
+    })
+    lpt = terms["lp_terminal"]
+    assert lpt["connected"] is True
+    assert lpt["n_30d"] == 3
+    assert lpt["all_time_n"] == 4
+    assert lpt["pnl_30d_usd"] == 230.0
+    assert lpt["win_rate_30d"] == 66.7
+    assert lpt["chains"]["elysium"]["pnl_usd"] == 180.0
+    assert lpt["chains"]["solana"]["pnl_usd"] == 95.0
+    assert lpt["chains"]["rh"]["pnl_usd"] == -45.0
+    assert lpt["tx_24h"] == 3
+    assert lpt["tx_ok_24h"] == 2
+    assert lpt["tx_fail_24h"] == 1
+    assert lpt["rpc"]["rh"]["rpc_used"] == 120
+
+    alpha = terms["lp_alpha"]
+    assert alpha["available"] is True
+    assert alpha["source"] == "lp_terminal_journal_30d"
+    assert alpha["gross_pnl_usd"] == 230.0
+    assert alpha["est_infra_cost_usd"] == 60.0
+    assert alpha["net_alpha_usd"] == 170.0
+    assert alpha["verdict"] == "POSITIVE ALPHA"
+
+    conc = synthesize_conclusions({
+        "terminals": terms,
+        "holdings": {},
+        "sections": {},
+    })
+    term_txt = conc["sections"]["terminals"]
+    assert "LP-Terminal 30H (3 trade): +230.00 USD" in term_txt
+    assert "1/3 tx gagal" in term_txt
+    assert "LP Net Alpha: +170.00 USD (POSITIVE ALPHA" in term_txt
+
 
 
