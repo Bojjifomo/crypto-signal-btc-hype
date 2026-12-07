@@ -117,6 +117,29 @@ def _read_evm_wallet_finder_db(db_path: Path, evm_wallet: str = "") -> dict:
     return info
 
 
+def _parse_ts(val) -> float:
+    """Parse Unix epoch (sec or ms) OR ISO-8601 timestamp string safely to epoch seconds."""
+    if val is None or val == "":
+        return 0.0
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return v / 1000.0 if v > 10_000_000_000 else v
+    s = str(val).strip()
+    if not s:
+        return 0.0
+    try:
+        v = float(s)
+        return v / 1000.0 if v > 10_000_000_000 else v
+    except ValueError:
+        pass
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
 def _read_evm_terminal_dir(data_dir: Path) -> dict:
     """Read-only ops telemetry from rh_terminal/data or elysium_terminal/data."""
     now = time.time()
@@ -126,13 +149,16 @@ def _read_evm_terminal_dir(data_dir: Path) -> dict:
         used = budget.get("used") or budget.get("alchemy_today") or budget.get("count")
         cap = budget.get("cap") or budget.get("daily_cap") or 1500
         if used is not None:
-            out["rpc_used"] = int(used)
-            out["rpc_cap"] = int(cap)
-            out["rpc_pct"] = round((int(used) / max(1, int(cap))) * 100.0, 1)
+            try:
+                out["rpc_used"] = int(used)
+                out["rpc_cap"] = int(cap)
+                out["rpc_pct"] = round((int(used) / max(1, int(cap))) * 100.0, 1)
+            except (TypeError, ValueError):
+                pass
 
     acts = _tail_jsonl(data_dir / "activity_log.jsonl", limit=60)
     if acts:
-        recent_24h = [a for a in acts if float(a.get("ts") or a.get("t") or 0) >= now - 86400]
+        recent_24h = [a for a in acts if _parse_ts(a.get("ts") or a.get("t") or a.get("time")) >= now - 86400]
         ok_cnt = sum(1 for a in recent_24h if a.get("ok") is True or a.get("status") in ("ok", "confirmed", "success"))
         fail_cnt = sum(1 for a in recent_24h if a.get("ok") is False or a.get("status") in ("error", "failed", "reverted"))
         out["tx_24h"] = len(recent_24h)
@@ -169,12 +195,12 @@ def _read_dlmm_terminal_dir(data_dir: Path) -> dict:
 
     flips = _tail_jsonl(data_dir / "flips.jsonl", limit=100)
     if flips:
-        flips_24h = [f for f in flips if float(f.get("ts") or f.get("t") or 0) >= now - 86400]
+        flips_24h = [f for f in flips if _parse_ts(f.get("ts") or f.get("t") or f.get("time")) >= now - 86400]
         out["flips_24h"] = len(flips_24h)
 
     rpc_logs = _tail_jsonl(data_dir / "rpc_usage.jsonl", limit=300)
     if rpc_logs:
-        rpc_24h = [r for r in rpc_logs if float(r.get("ts") or r.get("t") or 0) >= now - 86400]
+        rpc_24h = [r for r in rpc_logs if _parse_ts(r.get("ts") or r.get("t") or r.get("time")) >= now - 86400]
         out["helius_calls_24h"] = sum(int(r.get("calls") or r.get("n") or 1) for r in rpc_24h)
 
     # Read config.json bankroll if sibling exists
@@ -277,6 +303,15 @@ def discover_paths(settings: dict) -> dict[str, Path | None]:
     }
 
 
+def _safe_read(fn, *args, fallback: dict | None = None) -> dict:
+    try:
+        return fn(*args)
+    except Exception as exc:
+        out = dict(fallback or {"connected": False})
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+
+
 def read_all_terminals(settings: dict) -> dict:
     """Discover and read all sibling Mac mini terminal databases/logs (0 RPC, read-only)."""
     evm_wallet = settings.get("evm_lp_wallet", "")
@@ -288,16 +323,16 @@ def read_all_terminals(settings: dict) -> dict:
     dlmm_dir = paths["dlmm_data_dir"]
     fund_db = paths["fund_db"]
 
-    rh_info = _read_evm_wallet_finder_db(rh_db, evm_wallet) if rh_db else {"connected": False}
+    rh_info = _safe_read(_read_evm_wallet_finder_db, rh_db, evm_wallet) if rh_db else {"connected": False}
     if rh_term_dir:
-        rh_info["terminal"] = _read_evm_terminal_dir(rh_term_dir)
+        rh_info["terminal"] = _safe_read(_read_evm_terminal_dir, rh_term_dir)
 
-    ely_info = _read_evm_wallet_finder_db(ely_db, evm_wallet) if ely_db else {"connected": False}
+    ely_info = _safe_read(_read_evm_wallet_finder_db, ely_db, evm_wallet) if ely_db else {"connected": False}
     if ely_term_dir:
-        ely_info["terminal"] = _read_evm_terminal_dir(ely_term_dir)
+        ely_info["terminal"] = _safe_read(_read_evm_terminal_dir, ely_term_dir)
 
-    dlmm_info = _read_dlmm_terminal_dir(dlmm_dir) if dlmm_dir else {"connected": False}
-    fund_info = _read_fund_db(fund_db) if fund_db else {"connected": False}
+    dlmm_info = _safe_read(_read_dlmm_terminal_dir, dlmm_dir) if dlmm_dir else {"connected": False}
+    fund_info = _safe_read(_read_fund_db, fund_db) if fund_db else {"connected": False}
 
     connected_count = sum(1 for x in (rh_info, ely_info, dlmm_info, fund_info) if x.get("connected"))
     return {

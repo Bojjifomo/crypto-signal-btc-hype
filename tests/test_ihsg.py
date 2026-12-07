@@ -122,3 +122,31 @@ def test_ihsg_zones_msci_schedule_alerts_and_ui():
 
     html = render_briefing_html(snap, static_mode=True)
     assert "sec-ihsg" in html and "copyDigest" in html
+
+
+def test_terminal_bridge_iso_timestamps(tmp_path):
+    from datetime import datetime, timezone
+    from cryptomonitor.terminal_bridge import _parse_ts, _read_dlmm_terminal_dir
+
+    assert _parse_ts("2026-11-17T18:09:22+00:00") > 1_790_000_000
+    assert _parse_ts("2026-11-17T18:09:22Z") > 1_790_000_000
+    assert _parse_ts(1_796_000_000) == 1_796_000_000
+    assert _parse_ts("bad") == 0.0
+
+    d = tmp_path / "data"
+    d.mkdir()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    (d / "flips.jsonl").write_text(
+        f'{{"ts": "2026-11-17T18:09:22+00:00", "pool": "old"}}\n'
+        f'{{"ts": "{now_iso}", "pool": "new"}}\n',
+        encoding="utf-8",
+    )
+    (d / "rpc_usage.jsonl").write_text(
+        f'{{"ts": "{now_iso}", "calls": 3}}\n',
+        encoding="utf-8",
+    )
+    out = _read_dlmm_terminal_dir(d)
+    assert out["connected"] is True
+    assert out["flips_24h"] == 1
+    assert out["helius_calls_24h"] == 3
+
