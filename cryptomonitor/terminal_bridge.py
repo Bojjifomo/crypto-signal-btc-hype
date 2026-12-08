@@ -395,8 +395,15 @@ def _read_lp_terminal_dir(data_dir: Path, days: int = 30) -> dict:
         out["avg_pct_30d"] = round(sum(pcts) / len(pcts), 2) if pcts else None
 
         by_chain: dict[str, dict] = {}
-        for ch in ("elysium", "rh", "solana"):
-            ch_rows = [r for r in valid_win if str(r.get("chain") or "").lower() == ch]
+        seen_chains = list(dict.fromkeys(
+            ["elysium", "rh", "solana", "bnb"] + [
+                str(r.get("chain") or "").strip().lower()
+                for r in valid_win
+                if str(r.get("chain") or "").strip()
+            ]
+        ))
+        for ch in seen_chains:
+            ch_rows = [r for r in valid_win if str(r.get("chain") or "").strip().lower() == ch]
             if not ch_rows:
                 continue
             ch_wins = sum(
@@ -414,21 +421,30 @@ def _read_lp_terminal_dir(data_dir: Path, days: int = 30) -> dict:
     # 2. Unified live activity log (data/activity_log.jsonl)
     acts = _tail_jsonl(data_dir / "activity_log.jsonl", limit=120)
     if acts:
-        recent_24h = [
+        recent_all = [
             a for a in acts
             if _parse_ts(a.get("endedAt") or a.get("startedAt") or a.get("ts") or a.get("time")) >= now - 86400
         ]
+        sim_24h = [a for a in recent_all if a.get("status") == "simulated"]
+        recent_24h = [a for a in recent_all if a.get("status") != "simulated"]
         ok_cnt = sum(1 for a in recent_24h if a.get("status") in ("ok", "done", "confirmed", "success") or a.get("ok") is True)
         fail_cnt = sum(1 for a in recent_24h if a.get("status") in ("failed", "error", "reverted") or a.get("ok") is False)
-        running_cnt = sum(1 for a in acts if a.get("status") == "running")
+        running_cnt = sum(1 for a in acts if a.get("status") == "running" and a.get("practice") is not True)
         out["tx_24h"] = len(recent_24h)
         out["tx_ok_24h"] = ok_cnt
         out["tx_fail_24h"] = fail_cnt
+        out["tx_simulated_24h"] = len(sim_24h)
         out["running_now"] = running_cnt
 
     # 3. Optional per-chain RPC budget/usage overlays under data/<chain>/
     rpc_summary: dict[str, dict] = {}
-    for ch in ("elysium", "rh", "solana"):
+    chain_dirs = list(dict.fromkeys(
+        ["elysium", "rh", "solana", "bnb"] + [
+            p.name.lower() for p in sorted(data_dir.iterdir())
+            if p.is_dir() and (p / "rpc_budget.json").is_file()
+        ]
+    ))
+    for ch in chain_dirs:
         ch_dir = data_dir / ch
         if not ch_dir.is_dir():
             continue
