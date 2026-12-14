@@ -208,6 +208,20 @@ def evaluate_alert_triggers(snapshot: dict) -> list[dict]:
                 "body": f"Outlier confluence: {outs}. {bo.get('action', '')}",
             })
 
+    # 12. Venue Safety & Bank-Run Early Warning (HyperLend USDC, Kamino/RockawayX, Bybit)
+    vs = snapshot.get("venue_safety") or {}
+    for v in (vs.get("venues") or []):
+        sev = v.get("severity")
+        if sev not in ("CRITICAL", "WARNING"):
+            continue
+        reasons = (v.get("red_flags") or []) + (v.get("warnings") or [])
+        alerts.append({
+            "key": f"venue_safety_{v.get('id', 'x')}_{sev.lower()}_{today}",
+            "severity": sev,
+            "title": f"Venue Safety [{v.get('status')}]: {v.get('name')}",
+            "body": f"{' | '.join(reasons[:2])} — {v.get('action', '')}",
+        })
+
     return alerts
 
 

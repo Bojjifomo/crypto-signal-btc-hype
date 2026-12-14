@@ -462,6 +462,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
   <a class="nav-chip" href="#sec-etf">BTC Spot ETF</a>
   <a class="nav-chip" href="#sec-lp">3-Chain LP</a>
   <a class="nav-chip" href="/lp-pulse" style="border-color:var(--rule);color:var(--rule);font-weight:800;">⚡ LP Pulse Poster →</a>
+  <a class="nav-chip" href="#sec-venue-safety" style="border-color:#0f766e;color:#0f766e;font-weight:700;">🛡 Venue Safety</a>
   <a class="nav-chip" href="#sec-harness">Stress Test &amp; Harness</a>
 </nav>
 
@@ -594,6 +595,18 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
     <div class="chain-callout" id="chainCallout"></div>
     <div id="dlmmPortfolioBox"></div>
     <div class="tbl-wrap" id="poolsBody"></div>
+  </section>
+
+  <!-- 7b. Venue Safety & Bank-Run Monitor (HyperLend USDC · Kamino/RockawayX RWA · Bybit) -->
+  <section class="card" id="sec-venue-safety">
+    <div class="card-head">
+      <div class="card-kicker"><span class="dot dot-green" id="vsDot"></span> 🛡 VENUE SAFETY &amp; BANK-RUN MONITOR · HYPERLEND · KAMINO/ROCKAWAYX · BYBIT</div>
+      <div class="card-meta">
+        <span id="vsUsdcPeg">USDC Peg: –</span>
+        <span class="badge b-neutral" id="vsOverallBadge">CHECKING</span>
+      </div>
+    </div>
+    <div class="term-grid" id="venueSafetyGrid" style="grid-template-columns:repeat(auto-fit,minmax(290px,1fr));"></div>
   </section>
 
   <!-- 8. Harness #2 (Double-Beta Stress Test) + Cross-Terminal Ops & Telegram -->
@@ -1611,6 +1624,63 @@ function renderTerminals() {{
   document.getElementById('termConclusion').innerHTML = tc ? `<strong>Status Harness &amp; 6H Sync:</strong> ${{esc(tc)}}` : '';
 }}
 
+function renderVenueSafety() {{
+  const vs = DATA.venue_safety || {{}};
+  const grid = document.getElementById('venueSafetyGrid');
+  if (!grid) return;
+  const pegEl = document.getElementById('vsUsdcPeg');
+  const badgeEl = document.getElementById('vsOverallBadge');
+  const dotEl = document.getElementById('vsDot');
+  if (pegEl) {{
+    pegEl.textContent = vs.usdc_price != null ? `USDC Peg: $${{Number(vs.usdc_price).toFixed(4)}}` : 'USDC Peg: –';
+  }}
+  const oTone = vs.overall_tone === 'red' ? 'b-red' : vs.overall_tone === 'amber' ? 'b-amber' : 'b-green';
+  if (badgeEl) {{
+    badgeEl.className = 'badge ' + oTone;
+    badgeEl.textContent = vs.overall_status || 'ALL SAFE';
+  }}
+  if (dotEl) {{
+    dotEl.className = 'dot ' + (vs.overall_tone === 'red' ? 'dot-red' : vs.overall_tone === 'amber' ? 'dot-amber' : 'dot-green');
+  }}
+  const fmtTvl = u => u == null ? '–' : u >= 1e9 ? '$' + (u / 1e9).toFixed(2) + 'B' : '$' + (u / 1e6).toFixed(1) + 'M';
+  const fmtChg = v => v == null ? '–' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%';
+  const venues = vs.venues || [];
+  if (!venues.length) {{
+    grid.innerHTML = '<div class="term-box"><div class="term-kv"><span>Status</span><strong>Klik Refresh untuk cek TVL &amp; berita venue…</strong></div></div>';
+    return;
+  }}
+  grid.innerHTML = venues.map(v => {{
+    const bCls = v.tone === 'red' ? 'b-red' : v.tone === 'amber' ? 'b-amber' : 'b-green';
+    const tv = v.tvl || {{}};
+    const vlt = v.vault || {{}};
+    const flags = [...(v.red_flags || []), ...(v.warnings || [])];
+    const newsItems = (v.news && v.news.items) || [];
+    const guide = (v.red_flag_guide || []).map(g => `<li style="margin:2px 0;">${{esc(g)}}</li>`).join('');
+    return `
+      <div class="term-box" style="${{v.tone === 'red' ? 'border-color:#dc2626;' : v.tone === 'amber' ? 'border-color:#d97706;' : ''}}">
+        <div class="term-head">
+          <span class="term-title">${{esc(v.name)}}</span>
+          <span class="badge ${{bCls}}">${{esc(v.status)}}</span>
+        </div>
+        <div class="term-kv"><span>TVL Overall</span><strong>${{fmtTvl(tv.tvl_usd)}}</strong></div>
+        <div class="term-kv"><span>1H / 7H / Z-Score</span><strong>${{fmtChg(tv.chg_1d_pct)}} / ${{fmtChg(tv.chg_7d_pct)}} / ${{tv.zscore_1d != null ? 'Z=' + (tv.zscore_1d >= 0 ? '+' : '') + tv.zscore_1d : 'Z=–'}}</strong></div>
+        ${{vlt.apy != null ? `<div class="term-kv"><span>Vault (${{esc(vlt.pool_meta || vlt.symbol || 'USDC')}})</span><strong>${{fmtTvl(vlt.tvl_usd)}} · ${{vlt.apy}}% APY</strong></div>` : ''}}
+        <div style="margin-top:8px;font-size:11.5px;line-height:1.45;color:${{v.tone === 'red' ? '#b91c1c' : v.tone === 'amber' ? '#b45309' : 'var(--muted)'}};">
+          <strong>Analisa:</strong> ${{esc(v.action)}}
+          ${{flags.length ? '<div style="margin-top:4px;">' + flags.map(f => `<div>⚠ ${{esc(f)}}</div>`).join('') + '</div>' : ''}}
+        </div>
+        ${{newsItems.length ? `<div style="margin-top:6px;font-size:11px;border-top:1px solid var(--line);padding-top:5px;">
+          <strong>Berita Terkait (${{newsItems.length}}):</strong>
+          ${{newsItems.slice(0, 2).map(n => `<div style="margin-top:2px;"><a href="${{esc(n.link || '#')}}" target="_blank" rel="noopener" style="color:var(--ink);text-decoration:underline;">[${{esc(n.severity)}}] ${{esc(n.title)}}</a></div>`).join('')}}
+        </div>` : ''}}
+        <details style="margin-top:6px;font-size:11px;color:var(--muted);">
+          <summary style="cursor:pointer;">Red-flag checklist (${{v.red_flag_guide?.length || 0}})</summary>
+          <ul style="margin:4px 0 0 16px;padding:0;">${{guide}}</ul>
+        </details>
+      </div>`;
+  }}).join('');
+}}
+
 function renderAll() {{
   if (!DATA) return;
   document.getElementById('deskTitle').textContent = DATA.settings?.desk_title || 'Week ahead · Holdings & LP Desk';
@@ -1628,6 +1698,7 @@ function renderAll() {{
   renderEtf();
   renderChains();
   setChainTab(CHAIN_TAB);
+  renderVenueSafety();
   calcStress();
   renderTerminals();
 }}
