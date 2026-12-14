@@ -1588,7 +1588,25 @@ function renderTerminals() {{
       <div class="term-kv"><span>Worst / Recov</span><strong>${{exp.trades_n ? exp.worst_loss_pct + '% / +' + exp.recovery_needed_pct + '%' : '–'}}</strong></div>
       <div class="term-kv"><span>Priced-In</span><strong>${{esc(piLine)}}</strong></div>
     </div>`;
-  document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile + bondTile + expTile;
+  const bo = DATA.bottom_outliers || {{}};
+  const boAny = ['BTC', 'HYPE', 'SOL'].some(s => bo[s]?.is_outlier_bottom);
+  const boKnife = ['BTC', 'HYPE', 'SOL'].some(s => bo[s]?.knife_warning);
+  const boBadge = boAny ? 'b-green' : (boKnife ? 'b-red' : 'b-neutral');
+  const bottomTile = `
+    <div class="term-box">
+      <div class="term-head"><span class="term-title">🎯 Bottom Outlier DCA</span><span class="badge ${{boBadge}}">${{boAny ? 'OUTLIER HIT' : (boKnife ? 'FALLING KNIFE' : 'STANDBY')}}</span></div>
+      ${{['BTC', 'HYPE', 'SOL'].map(s => {{
+        const x = bo[s] || {{}};
+        return `<div class="term-kv"><span>${{s}} (${{x.score ?? 0}}/100)</span><strong>${{esc(x.verdict || '–')}}</strong></div>`;
+      }}).join('')}}
+    </div>`;
+  const ar = (DATA.airdrop_radar && DATA.airdrop_radar.items) || [];
+  const airdropTile = `
+    <div class="term-box">
+      <div class="term-head"><span class="term-title">🪂 Airdrop Alpha Radar</span><span class="badge b-green">TOP ${{ar.slice(0, 3).length}}</span></div>
+      ${{ar.slice(0, 3).map(p => `<div class="term-kv"><span>${{esc(p.name)}}</span><strong>${{p.score}}/100 · ${{p.ann_fee_tvl_pct}}% fee/TVL</strong></div>`).join('') || '<div class="term-kv"><span>Status</span><strong>–</strong></div>'}}
+    </div>`;
+  document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile + bondTile + expTile + bottomTile + airdropTile;
   const tc = DATA.conclusions?.sections?.terminals;
   document.getElementById('termConclusion').innerHTML = tc ? `<strong>Status Harness &amp; 6H Sync:</strong> ${{esc(tc)}}` : '';
 }}

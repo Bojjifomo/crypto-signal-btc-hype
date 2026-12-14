@@ -2141,6 +2141,8 @@ def build_briefing_snapshot(
         now_utc = datetime.now(timezone.utc)
         now_local = now_utc.astimezone(_tz(tz_offset))
 
+        from cryptomonitor.airdrop_radar import fetch_airdrop_radar
+        from cryptomonitor.bottom_outlier import evaluate_bottom_outlier
         from cryptomonitor.briefing_ihsg import fetch_ihsg_desk
         from cryptomonitor.desk_framework import (
             compute_priced_in_meter,
@@ -2154,6 +2156,7 @@ def build_briefing_snapshot(
             "etf": (slow_ttl, force_slow, lambda: fetch_btc_etf_flows(connect(db_path), cfg)),
             "regime": (fast_ttl, force_fast, lambda: fetch_market_regime(cfg)),
             "bond_regime": (fast_ttl, force_fast, fetch_bond_regime),
+            "airdrop_radar": (slow_ttl, force_slow, fetch_airdrop_radar),
             "holdings_deep": (slow_ttl, force_slow, lambda: fetch_three_coin_deep(cfg)),
             "nvda": (slow_ttl, force_slow, lambda: fetch_nvda_deep(cfg)),
             "ihsg": (slow_ttl, force_slow, fetch_ihsg_desk),
@@ -2199,6 +2202,7 @@ def build_briefing_snapshot(
         deep_data = sections["holdings_deep"].get("data") or {}
         ihsg_data = sections["ihsg"].get("data") or {}
         bond_regime = sections["bond_regime"].get("data") or {}
+        airdrop_radar = sections["airdrop_radar"].get("data") or {}
 
         # Backfill regime usdidr from TradingView FX_IDC if cached regime lacked it
         reg_d = sections["regime"].get("data")
@@ -2288,6 +2292,11 @@ def build_briefing_snapshot(
             "IHSG": compute_priced_in_meter("IHSG", ihsg_idx),
         }
 
+        bottom_outliers = {
+            sym: evaluate_bottom_outlier(sym, holdings.get(sym))
+            for sym in ("BTC", "HYPE", "SOL")
+        }
+
         snapshot = {
             "generated_at": now_s,
             "generated_local": now_local.strftime(f"%a %d %b %Y · %H:%M {tz_label}"),
@@ -2327,6 +2336,8 @@ def build_briefing_snapshot(
             "ihsg": ihsg_data,
             "bond_regime": bond_regime,
             "priced_in": priced_in,
+            "bottom_outliers": bottom_outliers,
+            "airdrop_radar": airdrop_radar,
             "betas": betas,
             "terminals": terminals,
             "bridges": terminals,
