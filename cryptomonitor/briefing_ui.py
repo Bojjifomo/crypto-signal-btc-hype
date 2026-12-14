@@ -1568,7 +1568,27 @@ function renderTerminals() {{
       <div class="term-kv"><span>Safety Runway</span><strong>${{fund.safety_pct != null ? fund.safety_pct + '%' : '–'}}</strong></div>
       <div class="term-kv"><span>Stable Yield</span><strong>${{fund.stable_pct != null ? fund.stable_pct + '%' : '–'}}</strong></div>
     </div>`;
-  document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile;
+  const br = DATA.bond_regime || {{}};
+  const brBadge = br.tone === 'red' ? 'b-red' : br.tone === 'green' ? 'b-green' : br.tone === 'amber' ? 'b-amber' : 'b-neutral';
+  const bondTile = `
+    <div class="term-box">
+      <div class="term-head"><span class="term-title">🏛 Bond Regime</span><span class="badge ${{brBadge}}">${{esc(br.label || 'STANDBY')}}</span></div>
+      <div class="term-kv"><span>US 10Y / 5H</span><strong>${{br.us10y != null ? Number(br.us10y).toFixed(2) + '% / ' + (br.us10y_5d_bps != null ? (br.us10y_5d_bps >= 0 ? '+' : '') + br.us10y_5d_bps + 'bps' : '–') : '–'}}</strong></div>
+      <div class="term-kv"><span>DXY / VIX</span><strong>${{br.dxy != null ? Number(br.dxy).toFixed(2) : '–'}} / ${{br.vix != null ? Number(br.vix).toFixed(1) : '–'}}</strong></div>
+      <div class="term-kv"><span>LP Range</span><strong>${{esc(br.lp_range_advice || '–')}}</strong></div>
+    </div>`;
+  const exp = (alpha.expectancy) || (lpt.expectancy) || {{}};
+  const pi = DATA.priced_in || {{}};
+  const piLine = ['BTC', 'HYPE', 'SOL'].map(s => `${{s}} ${{pi[s]?.score != null ? Math.round(pi[s].score) : '–'}}`).join(' · ');
+  const expBadge = exp.investor_a_trap ? 'b-red' : (exp.expectancy_usd > 0 ? 'b-green' : 'b-neutral');
+  const expTile = `
+    <div class="term-box">
+      <div class="term-head"><span class="term-title">⚖ Expectancy &amp; EV</span><span class="badge ${{expBadge}}">${{esc(exp.verdict || 'NO DATA')}}</span></div>
+      <div class="term-kv"><span>Payoff / Exp</span><strong>${{exp.trades_n ? (exp.payoff_ratio != null ? exp.payoff_ratio + 'x' : '–') + ' / ' + fmtUsd(exp.expectancy_usd, 1) : '–'}}</strong></div>
+      <div class="term-kv"><span>Worst / Recov</span><strong>${{exp.trades_n ? exp.worst_loss_pct + '% / +' + exp.recovery_needed_pct + '%' : '–'}}</strong></div>
+      <div class="term-kv"><span>Priced-In</span><strong>${{esc(piLine)}}</strong></div>
+    </div>`;
+  document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile + bondTile + expTile;
   const tc = DATA.conclusions?.sections?.terminals;
   document.getElementById('termConclusion').innerHTML = tc ? `<strong>Status Harness &amp; 6H Sync:</strong> ${{esc(tc)}}` : '';
 }}
