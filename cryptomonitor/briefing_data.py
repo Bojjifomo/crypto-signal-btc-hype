@@ -2142,12 +2142,18 @@ def build_briefing_snapshot(
         now_local = now_utc.astimezone(_tz(tz_offset))
 
         from cryptomonitor.briefing_ihsg import fetch_ihsg_desk
+        from cryptomonitor.desk_framework import (
+            compute_priced_in_meter,
+            evaluate_volatility_triage,
+            fetch_bond_regime,
+        )
 
         jobs = {
             "macro": (slow_ttl, force_slow, lambda: fetch_macro_calendar(cfg, tz_offset, tz_label)),
             "earnings": (slow_ttl, force_slow, lambda: fetch_earnings(cfg, custom_tickers or None, tz_offset)),
             "etf": (slow_ttl, force_slow, lambda: fetch_btc_etf_flows(connect(db_path), cfg)),
             "regime": (fast_ttl, force_fast, lambda: fetch_market_regime(cfg)),
+            "bond_regime": (fast_ttl, force_fast, fetch_bond_regime),
             "holdings_deep": (slow_ttl, force_slow, lambda: fetch_three_coin_deep(cfg)),
             "nvda": (slow_ttl, force_slow, lambda: fetch_nvda_deep(cfg)),
             "ihsg": (slow_ttl, force_slow, fetch_ihsg_desk),
@@ -2192,6 +2198,7 @@ def build_briefing_snapshot(
         news_data = sections["news"].get("data") or {}
         deep_data = sections["holdings_deep"].get("data") or {}
         ihsg_data = sections["ihsg"].get("data") or {}
+        bond_regime = sections["bond_regime"].get("data") or {}
 
         # Backfill regime usdidr from TradingView FX_IDC if cached regime lacked it
         reg_d = sections["regime"].get("data")
@@ -2255,6 +2262,9 @@ def build_briefing_snapshot(
             rd = ihsg_data.get("readiness") or {}
             digest_parts.append(f"IHSG {ihsg_idx['price']:,.0f} ({rd.get('score', 0)}/5)")
 
+        if bond_regime.get("us10y") is not None:
+            digest_parts.append(f"US10Y {float(bond_regime['us10y']):.2f}%")
+
         etf_d = sections["etf"].get("data") or {}
         if etf_d.get("week_total_m") is not None:
             v = etf_d["week_total_m"]
@@ -2269,6 +2279,14 @@ def build_briefing_snapshot(
                 digest_parts.append(f"ELY {ch['vol_tvl']:.2f}x")
             elif ch["key"] == "solana" and ch.get("vol_chg_7d") is not None:
                 digest_parts.append(f"SOL {ch['vol_chg_7d']:+.0f}% 7d")
+
+        priced_in = {
+            "BTC": compute_priced_in_meter("BTC", holdings.get("BTC")),
+            "HYPE": compute_priced_in_meter("HYPE", holdings.get("HYPE")),
+            "SOL": compute_priced_in_meter("SOL", holdings.get("SOL")),
+            "NVDA": compute_priced_in_meter("NVDA", nvda),
+            "IHSG": compute_priced_in_meter("IHSG", ihsg_idx),
+        }
 
         snapshot = {
             "generated_at": now_s,
@@ -2307,12 +2325,15 @@ def build_briefing_snapshot(
             "holdings": holdings,
             "nvda": nvda,
             "ihsg": ihsg_data,
+            "bond_regime": bond_regime,
+            "priced_in": priced_in,
             "betas": betas,
             "terminals": terminals,
             "bridges": terminals,
             "sections": sections,
             "footer_digest": " · ".join(digest_parts),
         }
+        snapshot["volatility_triage"] = evaluate_volatility_triage(snapshot)
         snapshot["alerts"] = evaluate_alert_triggers(snapshot)
         snapshot["conclusions"] = synthesize_conclusions(snapshot)
         return snapshot

@@ -410,6 +410,8 @@ def _read_lp_terminal_dir(data_dir: Path, days: int = 30) -> dict:
                 "win_rate": round((ch_wins / len(ch_rows)) * 100.0, 1),
             }
         out["chains"] = by_chain
+        from cryptomonitor.desk_framework import compute_lp_expectancy
+        out["expectancy"] = compute_lp_expectancy(valid_win)
 
     # 2. Unified live activity log (data/activity_log.jsonl)
     acts = _tail_jsonl(data_dir / "activity_log.jsonl", limit=120)
@@ -478,11 +480,14 @@ def _compute_lp_alpha(lp_term: dict, rh: dict, elysium: dict, dlmm: dict, settin
             gross_usd = round(sum(parts), 2)
 
     if gross_usd is None:
-        return {
+        out = {
             "available": False,
             "source": source,
             "est_infra_cost_30d_usd": round(infra_cost_usd, 2),
         }
+        if lp_term.get("expectancy"):
+            out["expectancy"] = lp_term["expectancy"]
+        return out
 
     # Pro-rate infra cost if source is only 7d fallback
     cost_applied = round(infra_cost_usd * (7.0 / 30.0), 2) if source == "wallet_finder_7d_fallback" else round(infra_cost_usd, 2)
@@ -494,7 +499,7 @@ def _compute_lp_alpha(lp_term: dict, rh: dict, elysium: dict, dlmm: dict, settin
     else:
         verdict = "BREAKEVEN"
 
-    return {
+    out = {
         "available": True,
         "source": source,
         "trades_n": trades_n,
@@ -503,6 +508,9 @@ def _compute_lp_alpha(lp_term: dict, rh: dict, elysium: dict, dlmm: dict, settin
         "net_alpha_usd": net_usd,
         "verdict": verdict,
     }
+    if lp_term.get("expectancy"):
+        out["expectancy"] = lp_term["expectancy"]
+    return out
 
 
 def _resolve_lp_terminal_dir(raw: str | None) -> Path | None:

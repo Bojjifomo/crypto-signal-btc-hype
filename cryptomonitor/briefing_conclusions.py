@@ -466,6 +466,36 @@ def format_cli_digest(snapshot: dict) -> str:
                 f"Vol/TVL {c['vol_tvl']:4.2f}x | {c['verdict']}"
             )
 
+    bond = snapshot.get("bond_regime") or {}
+    if bond.get("label"):
+        u10_s = f"{float(bond['us10y']):.2f}%" if bond.get("us10y") is not None else "–"
+        bps_s = f"{float(bond['us10y_5d_bps']):+.0f}bps" if bond.get("us10y_5d_bps") is not None else "–"
+        dxy_s = f"{float(bond['dxy']):.2f}" if bond.get("dxy") is not None else "–"
+        vix_s = f"{float(bond['vix']):.1f}" if bond.get("vix") is not None else "–"
+        lines.append("")
+        lines.append(
+            f"BOND MARKET REGIME: [{bond['label']}] US10Y {u10_s} ({bps_s} 5D) | DXY {dxy_s} | VIX {vix_s}"
+        )
+        lines.append(f"  -> LP Range: {bond.get('lp_range_advice', '–')}")
+
+    lp_exp = (((snapshot.get("terminals") or {}).get("lp_alpha") or {}).get("expectancy")) or {}
+    if lp_exp.get("trades_n"):
+        lines.append("")
+        lines.append(
+            f"LP EXPECTANCY: [{lp_exp.get('verdict', '–')}] Win {lp_exp.get('win_rate_pct')}% ({lp_exp.get('trades_n')} tx) | "
+            f"Payoff {lp_exp.get('payoff_ratio')}x | Exp ${lp_exp.get('expectancy_usd', 0):+.2f}/tx | "
+            f"Worst {lp_exp.get('worst_loss_pct', 0):.1f}% (Recov +{lp_exp.get('recovery_needed_pct', 0):.1f}%)"
+        )
+
+    vt_list = snapshot.get("volatility_triage") or []
+    if vt_list:
+        lines.append("")
+        lines.append("VOLATILITY TRIAGE (WHAT ACTUALLY CHANGED?):")
+        for vt in vt_list:
+            lines.append(f"  - {vt['symbol']} {float(vt.get('move_pct') or 0):+.1f}% (thr ±{vt.get('threshold_pct')}%)")
+            for idx, q in enumerate(vt.get("questions") or [], 1):
+                lines.append(f"      {idx}) {q}")
+
     lines.append("")
     lines.append(f"Digest: {snapshot.get('footer_digest', '')}")
     return "\n".join(lines)

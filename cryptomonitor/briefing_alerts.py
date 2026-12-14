@@ -147,6 +147,56 @@ def evaluate_alert_triggers(snapshot: dict) -> list[dict]:
             "body": f"IHSG {ihsg_idx.get('price', 0):,.0f} ({ihsg_idx.get('change_1d', 0):+.1f}% 1H) · Skor Re-Entry {ihsg_rd.get('score', 0)}/5. Pertahankan kas IHSG sampai tekanan Rupiah & MSCI mereda.",
         })
 
+    today = time.strftime("%Y-%m-%d")
+
+    # 8. Bond Market Stress Guard
+    bond = snapshot.get("bond_regime") or {}
+    if bond.get("stress"):
+        u10 = bond.get("us10y")
+        bps = bond.get("us10y_5d_bps")
+        vix = bond.get("vix")
+        details = []
+        if u10 is not None:
+            details.append(f"US10Y {float(u10):.2f}%")
+        if bps is not None:
+            details.append(f"5D {float(bps):+.0f} bps")
+        if vix is not None:
+            details.append(f"VIX {float(vix):.1f}")
+        alerts.append({
+            "key": f"bond_stress_{today}",
+            "severity": "WARNING",
+            "title": f"Bond Market Stress: {' · '.join(details) or bond.get('label', 'RISK-OFF')}",
+            "body": f"{bond.get('lp_range_advice', 'WIDEN RANGE · NO TIGHT DLMM')} — lebarin range LP dan hindari bin sempit saat yield/VIX melonjak.",
+        })
+
+    # 9. LP Investor-A Trap (High Win Rate + Negative Expectancy / Tail Loss)
+    lp_exp = (((snapshot.get("terminals") or {}).get("lp_alpha") or {}).get("expectancy")) or {}
+    if lp_exp.get("investor_a_trap"):
+        recov = lp_exp.get("recovery_needed_pct", 0.0)
+        alerts.append({
+            "key": f"lp_investor_a_trap_{today}",
+            "severity": "CRITICAL",
+            "title": f"LP Investor-A Trap: Win {lp_exp.get('win_rate_pct')}% tapi Payoff {lp_exp.get('payoff_ratio')}x",
+            "body": (
+                f"Expectancy ${lp_exp.get('expectancy_usd', 0):+.2f}/tx · Worst loss {lp_exp.get('worst_loss_pct', 0):.1f}% "
+                f"(butuh +{recov:.1f}% recovery_needed_pct untuk balik modal). Kencangkan stop-loss & kurangi size."
+            ),
+        })
+
+    # 10. Volatility Triage ("What Actually Changed?")
+    for vt in (snapshot.get("volatility_triage") or []):
+        sym = str(vt.get("symbol") or "").upper()
+        if not sym:
+            continue
+        move = float(vt.get("move_pct") or 0.0)
+        q_list = vt.get("questions") or []
+        alerts.append({
+            "key": f"vol_triage_{sym.lower()}_{today}",
+            "severity": "WARNING",
+            "title": f"Volatility Triage {sym}: {move:+.1f}% (threshold ±{vt.get('threshold_pct', 0):.0f}%)",
+            "body": " | ".join(q_list[:3]) if q_list else "Evaluasi apakah fundamental 1–5 tahun berubah atau murni panic.",
+        })
+
     return alerts
 
 
