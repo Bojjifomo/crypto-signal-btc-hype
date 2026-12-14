@@ -197,6 +197,17 @@ def evaluate_alert_triggers(snapshot: dict) -> list[dict]:
             "body": " | ".join(q_list[:3]) if q_list else "Evaluasi apakah fundamental 1–5 tahun berubah atau murni panic.",
         })
 
+    # 11. Extreme Bottom Outlier (Anti-Knife-Catch DCA Confluence)
+    for sym, bo in (snapshot.get("bottom_outliers") or {}).items():
+        if isinstance(bo, dict) and bo.get("is_outlier_bottom"):
+            outs = ", ".join(bo.get("outliers") or [])
+            alerts.append({
+                "key": f"bottom_outlier_{str(sym).lower()}_{today}",
+                "severity": "CRITICAL",
+                "title": f"Extreme Bottom Outlier {str(sym).upper()} (Skor {bo.get('score')}/100)",
+                "body": f"Outlier confluence: {outs}. {bo.get('action', '')}",
+            })
+
     return alerts
 
 
