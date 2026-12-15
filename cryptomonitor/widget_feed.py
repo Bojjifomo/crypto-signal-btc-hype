@@ -61,7 +61,10 @@ def _zone(z: Any) -> dict | None:
     return {"lo": _num(z.get("low"), 2), "hi": _num(z.get("high"), 2), "dist": _num(z.get("dist_pct"), 1)}
 
 
-def _coin(sym: str, h: dict, core_asset: dict) -> dict:
+def _coin(sym: str, h: dict, core_asset: dict, priced_in: dict | None = None, bottom: dict | None = None) -> dict:
+    pi = priced_in if isinstance(priced_in, dict) else {}
+    bo = bottom if isinstance(bottom, dict) else {}
+    ev = pi.get("ev") if isinstance(pi.get("ev"), dict) else {}
     out = {
         "sym": sym,
         "px": _num(h.get("price"), 4 if (h.get("price") or 0) < 1 else 2),
@@ -75,6 +78,15 @@ def _coin(sym: str, h: dict, core_asset: dict) -> dict:
         "lp_tone": _tone(h.get("lp_tone")),
         "dca1": _zone(h.get("dca_zone_1")),
     }
+    if pi.get("score") is not None:
+        out["pi_score"] = int(pi["score"])
+        out["pi_tone"] = _tone(pi.get("tone"))
+    if ev.get("expected_return_pct") is not None:
+        out["ev"] = _num(ev.get("expected_return_pct"), 1)
+    if bo.get("score") is not None:
+        out["bo_score"] = int(bo["score"])
+        out["bo_hit"] = bool(bo.get("is_outlier_bottom"))
+        out["knife"] = bool(bo.get("knife_warning"))
     if sym == "HYPE":
         out["guard"] = _num(h.get("guard_usd"), 2)
         out["guard_dist"] = _num(h.get("guard_dist_pct"), 1)
@@ -88,6 +100,8 @@ def _morning(snapshot: dict) -> dict:
     holdings = snapshot.get("holdings") or {}
     core = snapshot.get("core") or {}
     core_assets = core.get("assets") or {}
+    priced_in = snapshot.get("priced_in") or {}
+    bottoms = snapshot.get("bottom_outliers") or {}
     regime = _data(snapshot, "regime")
     macro = _data(snapshot, "macro")
     fng = regime.get("fear_greed") or {}
@@ -101,7 +115,10 @@ def _morning(snapshot: dict) -> dict:
         "posture": ex.get("posture"),
         "posture_tone": _tone(ex.get("tone")),
         "headline": _short(ex.get("headline"), 110),
-        "coins": [_coin(s, holdings.get(s) or {}, core_assets.get(s) or {}) for s in _COINS if holdings.get(s) or core_assets.get(s)],
+        "coins": [
+            _coin(s, holdings.get(s) or {}, core_assets.get(s) or {}, priced_in.get(s), bottoms.get(s))
+            for s in _COINS if holdings.get(s) or core_assets.get(s)
+        ],
         "nvda": {"px": _num(nvda.get("price"), 2), "chg24": _num(nvda.get("change_24h"), 1)} if nvda.get("price") else None,
         "fng": {"v": fng.get("value"), "label": fng.get("label"), "d7": fng.get("delta_7d")} if fng else None,
         "dca": {
@@ -117,7 +134,16 @@ def _morning(snapshot: dict) -> dict:
             "when": nxt.get("when_local") if nxt else None,
             "hours": _num(nxt.get("hours_away"), 1) if nxt else None,
         },
-        "bond": {"label": bond.get("label"), "tone": _tone(bond.get("tone")), "us10y": _num(bond.get("us10y"), 2)} if bond else None,
+        "bond": {
+            "label": bond.get("label"),
+            "tone": _tone(bond.get("tone")),
+            "us10y": _num(bond.get("us10y"), 2),
+            "bps5d": _num(bond.get("us10y_5d_bps"), 0),
+            "dxy": _num(bond.get("dxy"), 1),
+            "vix": _num(bond.get("vix"), 1),
+            "stress": bool(bond.get("stress")),
+            "lp_advice": _short(bond.get("lp_range_advice"), 36) if bond.get("lp_range_advice") else None,
+        } if bond else None,
         "triage": [{"sym": t.get("symbol"), "move": _num(t.get("move_pct"), 1)} for t in tri[:3]],
     }
 
@@ -231,14 +257,27 @@ def _ihsg(snapshot: dict, banks: tuple[str, ...] = ("BBCA", "BMRI", "BBRI", "BBN
     }
 
 
-# ── LP Desk footer (alpha + IPS guardrail) ──────────────────────────────────
+# ── LP Desk footer (alpha + expectancy + IPS guardrail + 3-chain pulse) ─────
 
 
 def _lp(snapshot: dict) -> dict:
     terms = snapshot.get("terminals") or {}
     alpha = terms.get("lp_alpha") or {}
+    exp = alpha.get("expectancy") or (terms.get("lp_terminal") or {}).get("expectancy") or {}
     fund = terms.get("fund") or {}
     lpt = terms.get("lp_terminal") or {}
+    chains_raw = ((snapshot.get("sections") or {}).get("chains") or {}).get("data") or []
+    chains: list[dict] = []
+    for ch in chains_raw:
+        if not isinstance(ch, dict):
+            continue
+        key = ch.get("key")
+        if key == "rh" and ch.get("vol_tvl") is not None:
+            chains.append({"k": "RH", "vtvl": _num(ch.get("vol_tvl"), 2)})
+        elif key == "elysium" and ch.get("vol_tvl") is not None:
+            chains.append({"k": "ELY", "vtvl": _num(ch.get("vol_tvl"), 2)})
+        elif key == "solana" and ch.get("vol_chg_7d") is not None:
+            chains.append({"k": "SOL", "chg7d": _num(ch.get("vol_chg_7d"), 0)})
     return {
         "connected": terms.get("connected_count"),
         "alpha_usd": _num(alpha.get("net_alpha_usd"), 0) if alpha.get("available") else None,
@@ -246,9 +285,14 @@ def _lp(snapshot: dict) -> dict:
         "pnl_30d": _num(lpt.get("pnl_30d_usd"), 0),
         "win_30d": _num(lpt.get("win_rate_30d"), 0),
         "trades_30d": lpt.get("n_30d"),
+        "payoff": _num(exp.get("payoff_ratio"), 2) if exp else None,
+        "exp_usd": _num(exp.get("expectancy_usd"), 1) if exp and exp.get("trades_n") else None,
+        "trap": bool(exp.get("investor_a_trap")) if exp else False,
+        "recov_pct": _num(exp.get("recovery_needed_pct"), 0) if exp and exp.get("recovery_needed_pct") else None,
         "ips_lp_pct": _num(fund.get("active_lp_pct"), 1),
         "ips_status": fund.get("ips_lp_status"),
         "ips_over": bool(fund.get("ips_over_cap")),
+        "chains": chains,
     }
 
 
@@ -271,15 +315,18 @@ def _venue_safety(snapshot: dict) -> dict | None:
             continue
         tv = v.get("tvl") or {}
         flags = (v.get("red_flags") or []) + (v.get("warnings") or [])
+        tvl_usd = tv.get("tvl_usd")
         items.append({
             "id": v.get("id"),
             "name": short_names.get(str(v.get("id") or ""), _short(v.get("name"), 14)),
             "status": v.get("status"),
             "sev": v.get("severity") or "OK",
             "tone": _tone(v.get("tone"), "green"),
+            "tvl_m": _num(float(tvl_usd) / 1e6, 1) if tvl_usd is not None else None,
             "chg1d": _num(tv.get("chg_1d_pct"), 1),
+            "chg7d": _num(tv.get("chg_7d_pct"), 1),
             "z1d": _num(tv.get("zscore_1d"), 1),
-            "flag": _short(flags[0], 48) if flags else None,
+            "flag": _short(flags[0], 56) if flags else None,
         })
     return {
         "status": vs.get("overall_status") or "ALL SAFE",
@@ -289,10 +336,56 @@ def _venue_safety(snapshot: dict) -> dict | None:
     }
 
 
+# ── Priority Action Synthesis ───────────────────────────────────────────────
+
+
+def _action(morning: dict, signals: dict, safety: dict | None, lp: dict) -> dict:
+    """Single highest-priority actionable takeaway for the widget hero strip."""
+    if safety and safety.get("tone") == "red":
+        bad = next((v for v in (safety.get("venues") or []) if v.get("sev") == "CRITICAL"), None)
+        who = bad["name"] if bad else "Venue"
+        reason = bad.get("flag") if bad and bad.get("flag") else "Cek bank-run / depeg segera"
+        return {"level": "critical", "tone": "red", "tag": "EXIT VENUE", "line": _short(f"{who}: {reason}", 78)}
+
+    hype = next((c for c in (morning.get("coins") or []) if c.get("sym") == "HYPE"), None)
+    if hype and hype.get("invalid"):
+        return {"level": "critical", "tone": "red", "tag": "HYPE GUARD", "line": "HYPE di bawah guard — stop DCA & cek LP"}
+
+    if lp.get("trap"):
+        rec = f" · butuh +{int(lp['recov_pct'])}% balik modal" if lp.get("recov_pct") else ""
+        return {"level": "critical", "tone": "red", "tag": "LP TRAP", "line": _short(f"Investor-A Trap aktif (payoff {lp.get('payoff') or '?'}x){rec}", 78)}
+
+    if safety and safety.get("tone") == "amber":
+        warn = next((v for v in (safety.get("venues") or []) if v.get("sev") == "WARNING"), None)
+        who = warn["name"] if warn else "Venue"
+        reason = warn.get("flag") if warn and warn.get("flag") else "Outflow / red flag terdeteksi"
+        return {"level": "caution", "tone": "amber", "tag": "WATCH VENUE", "line": _short(f"{who}: {reason}", 78)}
+
+    if lp.get("ips_over"):
+        return {"level": "caution", "tone": "amber", "tag": "IPS OVER", "line": f"LP {lp.get('ips_lp_pct')}% > cap 10% — trim posisi dulu"}
+
+    hit = next((b for b in (signals.get("bottom") or []) if b.get("hit") and not b.get("knife")), None)
+    if hit:
+        return {"level": "opportunity", "tone": "green", "tag": "DCA BOTTOM", "line": f"{hit['sym']} Outlier Bottom (skor {hit.get('score')}, RSI {int(hit['rsi']) if hit.get('rsi') is not None else '?'})"}
+
+    bond = morning.get("bond") or {}
+    if bond.get("stress"):
+        return {"level": "caution", "tone": "amber", "tag": "BOND STRESS", "line": _short(f"US10Y {bond.get('us10y')}% · {bond.get('lp_advice') or 'Lebarkan range LP'}", 78)}
+
+    hl = morning.get("headline") or (morning.get("macro") or {}).get("advice") or "Kondisi normal — ikuti rencana DCA & range"
+    tone = morning.get("posture_tone") or "blue"
+    tag = morning.get("posture") or "DESK OK"
+    return {"level": "normal", "tone": tone if tone != "neutral" else "blue", "tag": _short(tag, 14), "line": _short(hl, 78)}
+
+
 def build_desk_widget(snapshot: dict, *, now: float | None = None) -> dict:
     """LP Desk Vital: Morning Card + Catalyst & Signal + IHSG Watch + Venue Safety, one payload."""
     now = time.time() if now is None else now
     gen = int(snapshot.get("generated_at") or 0)
+    morning = _morning(snapshot)
+    signals = _signals(snapshot)
+    safety = _venue_safety(snapshot)
+    lp = _lp(snapshot)
     return {
         "v": WIDGET_VERSION,
         "kind": "desk",
@@ -300,12 +393,13 @@ def build_desk_widget(snapshot: dict, *, now: float | None = None) -> dict:
         "generated_local": snapshot.get("generated_local"),
         "age_min": max(0, int((now - gen) / 60)) if gen else None,
         "tz": snapshot.get("tz_label"),
-        "morning": _morning(snapshot),
+        "action": _action(morning, signals, safety, lp),
+        "morning": morning,
         "catalysts": _catalysts(snapshot),
-        "signals": _signals(snapshot),
+        "signals": signals,
         "ihsg": _ihsg(snapshot),
-        "safety": _venue_safety(snapshot),
-        "lp": _lp(snapshot),
+        "safety": safety,
+        "lp": lp,
         "digest": _short(snapshot.get("footer_digest"), 220),
     }
 

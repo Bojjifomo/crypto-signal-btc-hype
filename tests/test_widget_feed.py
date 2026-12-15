@@ -41,15 +41,19 @@ def _snapshot() -> dict:
             "bigcaps": [{"symbol": "BBCA", "price": 9150, "change_1d": 0.5, "pa_status": "UPTREND >20/50D"},
                         {"symbol": "ASII", "price": 5000, "change_1d": 0.1}],
         },
-        "bond_regime": {"label": "RISK-ON", "tone": "green", "us10y": 4.12},
+        "bond_regime": {"label": "ELEVATED YIELDS", "tone": "amber", "us10y": 4.32, "us10y_5d_bps": 12.0, "dxy": 106.4, "vix": 21.5, "stress": False, "lp_range_advice": "MODERATE RANGE"},
+        "priced_in": {
+            "BTC": {"score": 32, "label": "BALANCED", "tone": "green", "ev": {"expected_return_pct": 14.5}},
+            "HYPE": {"score": 22, "label": "DISCOUNTED · FEAR", "tone": "green", "ev": {"expected_return_pct": 21.0}},
+        },
         "venue_safety": {
             "usdc_price": 0.9999,
             "overall_status": "WATCH / REDUCE",
             "overall_tone": "amber",
             "venues": [
-                {"id": "hyperlend_usdc", "name": "HyperLend / Hyperliquid Earn USDC", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"chg_1d_pct": 1.2, "zscore_1d": 0.4}, "red_flags": [], "warnings": []},
-                {"id": "kamino_rockaway", "name": "Kamino Overall + RockawayX RWA USDC", "status": "WATCH / REDUCE", "severity": "WARNING", "tone": "amber", "tvl": {"chg_1d_pct": -9.4, "zscore_1d": -2.6}, "red_flags": [], "warnings": ["TVL Outflow Abnormal: 1H -9.4%"]},
-                {"id": "bybit", "name": "Bybit (CEX Custody)", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"chg_1d_pct": 0.3, "zscore_1d": 0.1}, "red_flags": [], "warnings": []},
+                {"id": "hyperlend_usdc", "name": "HyperLend / Hyperliquid Earn USDC", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"tvl_usd": 420_000_000, "chg_1d_pct": 1.2, "chg_7d_pct": 3.5, "zscore_1d": 0.4}, "red_flags": [], "warnings": []},
+                {"id": "kamino_rockaway", "name": "Kamino Overall + RockawayX RWA USDC", "status": "WATCH / REDUCE", "severity": "WARNING", "tone": "amber", "tvl": {"tvl_usd": 2_100_000_000, "chg_1d_pct": -9.4, "chg_7d_pct": -12.1, "zscore_1d": -2.6}, "red_flags": [], "warnings": ["TVL Outflow Abnormal: 1H -9.4%"]},
+                {"id": "bybit", "name": "Bybit (CEX Custody)", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"tvl_usd": 14_500_000_000, "chg_1d_pct": 0.3, "chg_7d_pct": 1.0, "zscore_1d": 0.1}, "red_flags": [], "warnings": []},
             ],
         },
         "bottom_outliers": {
@@ -58,9 +62,15 @@ def _snapshot() -> dict:
         },
         "airdrop_radar": {"items": [{"name": "Proto X", "tier": "S", "score": 88, "tone": "green"}]},
         "catalysts": [{"when_label": "Fri 18", "title": "HYPE unlock", "tag": "UNLOCK", "color": "amber"}],
-        "terminals": {"connected_count": 4, "lp_alpha": {"available": True, "net_alpha_usd": 312.4, "verdict": "POSITIVE ALPHA"},
-                      "fund": {"active_lp_pct": 11.2, "ips_lp_status": "OVER CAP (>10%)", "ips_over_cap": True},
-                      "lp_terminal": {"pnl_30d_usd": 420.0, "win_rate_30d": 61.0, "n_30d": 18}},
+        "terminals": {
+            "connected_count": 4,
+            "lp_alpha": {
+                "available": True, "net_alpha_usd": 312.4, "verdict": "POSITIVE ALPHA",
+                "expectancy": {"trades_n": 18, "payoff_ratio": 1.45, "expectancy_usd": 23.3, "investor_a_trap": False, "recovery_needed_pct": 18.0},
+            },
+            "fund": {"active_lp_pct": 11.2, "ips_lp_status": "OVER CAP (>10%)", "ips_over_cap": True},
+            "lp_terminal": {"pnl_30d_usd": 420.0, "win_rate_30d": 61.0, "n_30d": 18},
+        },
         "alerts": [{"severity": "WARNING", "title": "HYPE $61.20 vs Guard $60"}],
         "volatility_triage": [{"symbol": "HYPE", "move_pct": -4.8}],
         "conclusions": {"executive": {"posture": "DEFENSIVE", "tone": "amber", "headline": "CPI besok — lebarkan range"}},
@@ -75,6 +85,7 @@ def _snapshot() -> dict:
             }},
             "earnings": {"data": {"this_week": [{"symbol": "MU", "when_label": "Wed 16 AMC"}]}},
             "etf": {"data": {"week_total_m": -412.5}},
+            "chains": {"data": [{"key": "rh", "vol_tvl": 1.42}, {"key": "elysium", "vol_tvl": 0.88}, {"key": "solana", "vol_chg_7d": 14.0}]},
         },
         "footer_digest": "CPI Wed · FOMC Thu · IHSG 6,912 (3/5)",
     }
@@ -83,13 +94,16 @@ def _snapshot() -> dict:
 def test_build_desk_widget_core_fields():
     w = build_desk_widget(_snapshot(), now=NOW)
     assert w["kind"] == "desk" and w["age_min"] == 10
+    assert w["action"]["tag"] == "WATCH VENUE" and w["action"]["tone"] == "amber"
     m = w["morning"]
     assert [c["sym"] for c in m["coins"]] == ["BTC", "HYPE", "SOL"]
     btc, hype = m["coins"][0], m["coins"][1]
     assert btc["dca1"] == {"lo": 78000.0, "hi": 80000.0, "dist": -6.1}
-    assert hype["guard_dist"] == 2.0 and hype["invalid"] is False
+    assert btc["ev"] == 14.5 and btc["pi_score"] == 32
+    assert hype["guard_dist"] == 2.0 and hype["invalid"] is False and hype["bo_hit"] is True
     assert m["fng"]["v"] == 28 and m["dca"]["days"] == 7
     assert m["macro"]["next"] == "CPI m/m" and m["macro"]["hours"] == 13.5
+    assert m["bond"]["vix"] == 21.5 and m["bond"]["dxy"] == 106.4 and m["bond"]["lp_advice"] == "MODERATE RANGE"
     assert m["triage"] == [{"sym": "HYPE", "move": -4.8}]
 
     # Catalysts: passed events dropped, nearest USD red first, then earnings, then manual catalysts
@@ -108,9 +122,12 @@ def test_build_desk_widget_core_fields():
     sf = w["safety"]
     assert sf["status"] == "WATCH / REDUCE" and sf["tone"] == "amber" and sf["usdc"] == 0.9999
     assert [v["name"] for v in sf["venues"]] == ["HyperLend", "Kamino", "Bybit"]
+    assert sf["venues"][1]["tvl_m"] == 2100.0 and sf["venues"][1]["chg7d"] == -12.1
     assert sf["venues"][1]["chg1d"] == -9.4 and sf["venues"][1]["z1d"] == -2.6 and "TVL Outflow" in sf["venues"][1]["flag"]
 
     assert w["lp"]["alpha_usd"] == 312.0 and w["lp"]["ips_over"] is True
+    assert w["lp"]["payoff"] == 1.45 and w["lp"]["exp_usd"] == 23.3 and w["lp"]["trap"] is False
+    assert [c["k"] for c in w["lp"]["chains"]] == ["RH", "ELY", "SOL"]
     assert len(json.dumps(w)) < 6000  # stays small for the widget
 
 
@@ -118,6 +135,7 @@ def test_build_desk_widget_empty_snapshot_is_fail_open():
     w = build_desk_widget({}, now=NOW)
     assert w["age_min"] is None and w["ihsg"] is None and w["safety"] is None
     assert w["morning"]["coins"] == [] and w["catalysts"] == []
+    assert w["action"]["level"] == "normal"
 
 
 def test_read_agy_widget(tmp_path: Path):

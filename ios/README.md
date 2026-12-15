@@ -31,12 +31,14 @@ Widget cuma **baca**: nggak ada tombol trade, key tetap di Mac.
 
 | Script | Ukuran | Parameter | Hasil |
 | --- | --- | --- | --- |
-| LP Desk Vital | Medium | *(kosong)* | Vital: koin + makro + IHSG + alert |
-| | Medium | `morning` | Koin + F&G/DCA/10Y + makro + saran |
-| | Medium | `catalyst` | 4 katalis terdekat + sinyal |
-| | Medium | `ihsg` | IHSG detail + Big-4 bank |
-| | Large | — | Semuanya |
-| | Lock Circular | *(kosong)* / `ihsg` | Jarak guard HYPE / skor IHSG |
+| LP Desk Vital | Medium | *(kosong)* | Vital: coin cards (EV/guard/mult) + makro + IHSG + Venue Safety |
+| | Medium | `morning` | Action Banner + coin cards detail (Z1 DCA & PI) + makro/10Y |
+| | Medium | `catalyst` | 3 katalis terdekat + sinyal Bottom/Airdrop/ETF |
+| | Medium | `ihsg` | IHSG hero + bar skor + USD/IDR + Big-4 bank |
+| | Medium | `safety` | Venue Safety (HyperLend · Kamino · Bybit TVL/1D/Z + USDC Peg) |
+| | Medium | `lp` | LP Expectancy/Payoff/Trap + IPS Cap bar + Bond/3-Chain Pulse |
+| | Large | — | Executive Desk lengkap (Action Banner, 3 coin cards, 2-col split, Safety & LP) |
+| | Lock Circular | *(kosong)* / `ihsg` / `safety` / `lp` | Guard HYPE / skor IHSG / Venue Safety / IPS LP % |
 | AGY Office | Small/Medium/Large/Lock | — | Makin besar makin banyak session |
 
 **Saran 2 iPhone**: iPhone "Desk" di charger (StandBy) → Smart Stack isi LP Desk Vital Large + Medium
