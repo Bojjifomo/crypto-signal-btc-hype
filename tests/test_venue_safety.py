@@ -101,3 +101,48 @@ def test_fetch_venue_safety_fail_open():
         res = fetch_venue_safety()
     assert len(res["venues"]) == 3
     assert res["overall_status"] == "ALL SAFE"
+
+
+def test_tvl_and_usdc_fallbacks_and_retrospective_news():
+    from cryptomonitor.venue_safety import _extract_tvl_series, _fetch_protocol_tvl_series, _fetch_usdc_peg
+
+    # 1. chainTvls fallback when top-level tvl is empty
+    series = _extract_tvl_series({
+        "tvl": [],
+        "chainTvls": {
+            "Solana": {"tvl": [{"date": 1, "totalLiquidityUSD": 100.0}, {"date": 2, "totalLiquidityUSD": 120.0}]},
+            "Solana-borrowed": {"tvl": [{"date": 1, "totalLiquidityUSD": 999.0}]},
+        },
+    })
+    assert series == [100.0, 120.0]
+
+    # 2. Lightweight /tvl/<slug> fallback when /protocol/ times out
+    def fake_bytes(url: str, timeout: float = 8.0) -> bytes:
+        if "/protocol/" in url:
+            raise TimeoutError("slow protocol json")
+        if url.endswith("/tvl/kamino"):
+            return b"2150000000.5"
+        raise OSError("404")
+
+    with patch("cryptomonitor.venue_safety._fetch_bytes", side_effect=fake_bytes):
+        slug, vals = _fetch_protocol_tvl_series(["kamino-lend", "kamino"])
+    assert slug == "kamino" and vals == [2150000000.5]
+
+    # 3. USDC peg falls back to Coinbase when DeFiLlama fails
+    def fake_usdc(url: str, timeout: float = 8.0) -> bytes:
+        if "coins.llama.fi" in url:
+            raise TimeoutError("llama timeout")
+        return b'{"data":{"amount":"0.9999"}}'
+
+    with patch("cryptomonitor.venue_safety._fetch_bytes", side_effect=fake_usdc):
+        assert _fetch_usdc_peg() == 0.9999
+
+    # 4. Retrospective 2025 Bybit hack articles downgrade to WARNING, not CRITICAL
+    retro = [
+        {"title": "Bybit 2025 hack aftermath: suspects arrested after laundered funds traced"},
+        {"title": "Lessons from the 2025 Bybit exploit one year later"},
+    ]
+    res = classify_news_headlines(retro, ["bybit"])
+    assert res["critical_count"] == 0
+    assert res["warning_count"] == 2
+
