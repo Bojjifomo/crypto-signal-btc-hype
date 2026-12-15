@@ -1,0 +1,307 @@
+"""Slim JSON feeds for the iPhone home/lock-screen widgets (Scriptable, ios/*.js).
+
+Two widgets, both served by the always-on briefing server (port 8800):
+
+* ``/api/widget/desk`` — LP Desk Vital: Morning Card + Catalyst & Signal + IHSG Watch in
+  one ~3-4 KB payload, cut from the warm briefing snapshot (no extra network calls).
+* ``/api/widget/agy``  — AGY Office: agent sessions / context pressure / blocked tools, read
+  **read-only** from ``widget.json`` that the agy-office hook writes into its plugin-data dir.
+
+Everything here is pure + fail-open: a missing section becomes ``None`` instead of an error,
+so the widget always renders something and shows how old the data is.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+WIDGET_VERSION = 1
+_COINS = ("BTC", "HYPE", "SOL")
+_TONES = {"green", "amber", "red", "blue", "neutral"}
+
+
+def _num(v: Any, nd: int = 2) -> float | None:
+    try:
+        if v is None:
+            return None
+        f = float(v)
+        if f != f:  # NaN
+            return None
+        return round(f, nd)
+    except (TypeError, ValueError):
+        return None
+
+
+def _tone(v: Any, default: str = "neutral") -> str:
+    t = str(v or "").lower()
+    return t if t in _TONES else default
+
+
+def _short(text: Any, n: int = 80) -> str:
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _data(snapshot: dict, name: str) -> dict:
+    sec = (snapshot.get("sections") or {}).get(name) or {}
+    d = sec.get("data")
+    return d if isinstance(d, dict) else {}
+
+
+# ── Morning Card ────────────────────────────────────────────────────────────
+
+
+def _zone(z: Any) -> dict | None:
+    if not isinstance(z, dict) or z.get("low") is None:
+        return None
+    return {"lo": _num(z.get("low"), 2), "hi": _num(z.get("high"), 2), "dist": _num(z.get("dist_pct"), 1)}
+
+
+def _coin(sym: str, h: dict, core_asset: dict) -> dict:
+    out = {
+        "sym": sym,
+        "px": _num(h.get("price"), 4 if (h.get("price") or 0) < 1 else 2),
+        "chg24": _num(h.get("change_24h"), 1),
+        "chg7": _num(h.get("change_7d"), 1),
+        "dd": _num(h.get("drawdown_pct"), 1),
+        "zone": h.get("cycle_zone") or core_asset.get("cycle_zone"),
+        "rev": h.get("rev_label") or core_asset.get("rev_label"),
+        "mult": _num(h.get("v2_mult") if h.get("v2_mult") is not None else core_asset.get("v2_mult"), 2),
+        "lp": h.get("lp_stance"),
+        "lp_tone": _tone(h.get("lp_tone")),
+        "dca1": _zone(h.get("dca_zone_1")),
+    }
+    if sym == "HYPE":
+        out["guard"] = _num(h.get("guard_usd"), 2)
+        out["guard_dist"] = _num(h.get("guard_dist_pct"), 1)
+        out["invalid"] = bool(h.get("invalidated"))
+    if core_asset.get("tranche_idr") is not None:
+        out["tranche_idr"] = _num(core_asset.get("tranche_idr"), 0)
+    return out
+
+
+def _morning(snapshot: dict) -> dict:
+    holdings = snapshot.get("holdings") or {}
+    core = snapshot.get("core") or {}
+    core_assets = core.get("assets") or {}
+    regime = _data(snapshot, "regime")
+    macro = _data(snapshot, "macro")
+    fng = regime.get("fear_greed") or {}
+    shield = macro.get("shield") or {}
+    nxt = macro.get("next_red") or {}
+    ex = (snapshot.get("conclusions") or {}).get("executive") or {}
+    bond = snapshot.get("bond_regime") or {}
+    tri = [t for t in (snapshot.get("volatility_triage") or []) if isinstance(t, dict)]
+    nvda = snapshot.get("nvda") or {}
+    return {
+        "posture": ex.get("posture"),
+        "posture_tone": _tone(ex.get("tone")),
+        "headline": _short(ex.get("headline"), 110),
+        "coins": [_coin(s, holdings.get(s) or {}, core_assets.get(s) or {}) for s in _COINS if holdings.get(s) or core_assets.get(s)],
+        "nvda": {"px": _num(nvda.get("price"), 2), "chg24": _num(nvda.get("change_24h"), 1)} if nvda.get("price") else None,
+        "fng": {"v": fng.get("value"), "label": fng.get("label"), "d7": fng.get("delta_7d")} if fng else None,
+        "dca": {
+            "next": core.get("next_dca_date"),
+            "days": core.get("next_dca_days_away"),
+            "guard": _num(core.get("hype_guard_usd"), 2),
+        },
+        "macro": {
+            "level": shield.get("level"),
+            "badge": shield.get("badge"),
+            "advice": _short(shield.get("advice"), 90),
+            "next": _short(nxt.get("title"), 40) if nxt else None,
+            "when": nxt.get("when_local") if nxt else None,
+            "hours": _num(nxt.get("hours_away"), 1) if nxt else None,
+        },
+        "bond": {"label": bond.get("label"), "tone": _tone(bond.get("tone")), "us10y": _num(bond.get("us10y"), 2)} if bond else None,
+        "triage": [{"sym": t.get("symbol"), "move": _num(t.get("move_pct"), 1)} for t in tri[:3]],
+    }
+
+
+# ── Catalyst & Signal ───────────────────────────────────────────────────────
+
+
+def _catalysts(snapshot: dict, limit: int = 5) -> list[dict]:
+    out: list[dict] = []
+    macro = _data(snapshot, "macro")
+    for ev in macro.get("red") or []:
+        if ev.get("passed"):
+            continue
+        out.append({
+            "when": ev.get("when_local") or ev.get("day_short"),
+            "title": _short(ev.get("title"), 44),
+            "tag": "USD RED",
+            "tone": "red",
+            "h": _num(ev.get("hours_away"), 1),
+        })
+    earn = _data(snapshot, "earnings")
+    for er in (earn.get("this_week") or [])[:2]:
+        out.append({
+            "when": er.get("when_label"),
+            "title": f"{er.get('symbol', '?')} earnings",
+            "tag": "EARN",
+            "tone": "blue",
+            "h": None,
+        })
+    out.sort(key=lambda x: x["h"] if x["h"] is not None else 9e9)
+    for c in snapshot.get("catalysts") or []:
+        out.append({
+            "when": c.get("when_label"),
+            "title": _short(c.get("title"), 44),
+            "tag": (c.get("tag") or "CATALYST")[:10],
+            "tone": _tone(c.get("color"), "amber"),
+            "h": None,
+        })
+    return out[:limit]
+
+
+def _signals(snapshot: dict) -> dict:
+    bo = snapshot.get("bottom_outliers") or {}
+    bottoms = []
+    for sym in _COINS:
+        b = bo.get(sym) or {}
+        if not b:
+            continue
+        bottoms.append({
+            "sym": sym,
+            "score": b.get("score"),
+            "verdict": _short(b.get("verdict"), 30),
+            "tone": _tone(b.get("tone")),
+            "hit": bool(b.get("is_outlier_bottom")),
+            "knife": bool(b.get("knife_warning")),
+            "rsi": _num(b.get("rsi_14"), 0),
+        })
+    bottoms.sort(key=lambda x: (not x["hit"], -(x["score"] or 0)))
+
+    radar = snapshot.get("airdrop_radar") or {}
+    air = [
+        {"name": _short(a.get("name"), 22), "tier": a.get("tier"), "score": a.get("score"), "tone": _tone(a.get("tone"))}
+        for a in (radar.get("items") or [])[:2]
+    ]
+
+    etf = _data(snapshot, "etf")
+    alerts = [
+        {"sev": a.get("severity"), "title": _short(a.get("title"), 60)}
+        for a in (snapshot.get("alerts") or [])[:3]
+    ]
+    return {
+        "bottom": bottoms,
+        "airdrop": air,
+        "etf_week_m": _num(etf.get("week_total_m"), 1),
+        "alerts": alerts,
+    }
+
+
+# ── IHSG Watch ──────────────────────────────────────────────────────────────
+
+
+def _ihsg(snapshot: dict, banks: tuple[str, ...] = ("BBCA", "BMRI", "BBRI", "BBNI")) -> dict | None:
+    d = snapshot.get("ihsg") or {}
+    idx = d.get("ihsg") or {}
+    if not idx.get("price"):
+        return None
+    rd = d.get("readiness") or {}
+    fx = d.get("usdidr") or {}
+    ff = d.get("foreign_flow") or {}
+    msci = d.get("msci_next_review") or {}
+    caps = {c.get("symbol"): c for c in (d.get("bigcaps") or []) if isinstance(c, dict)}
+    return {
+        "px": _num(idx.get("price"), 0),
+        "chg1d": _num(idx.get("change_1d"), 2),
+        "dd52": _num(idx.get("drawdown_52w_pct"), 1),
+        "pa": idx.get("pa_status"),
+        "score": rd.get("score"),
+        "max": rd.get("max_score", 5),
+        "verdict": _short(rd.get("verdict"), 40),
+        "tone": _tone(rd.get("tone")),
+        "usdidr": _num(fx.get("price"), 0),
+        "fx_state": fx.get("stress_state"),
+        "foreign": _short(ff.get("label"), 26),
+        "foreign_tone": _tone(ff.get("tone")),
+        "msci": msci.get("label"),
+        "msci_days": msci.get("days_away"),
+        "banks": [
+            {"sym": s, "px": _num(caps[s].get("price"), 0), "chg1d": _num(caps[s].get("change_1d"), 2), "pa": caps[s].get("pa_status")}
+            for s in banks if s in caps
+        ],
+    }
+
+
+# ── LP Desk footer (alpha + IPS guardrail) ──────────────────────────────────
+
+
+def _lp(snapshot: dict) -> dict:
+    terms = snapshot.get("terminals") or {}
+    alpha = terms.get("lp_alpha") or {}
+    fund = terms.get("fund") or {}
+    lpt = terms.get("lp_terminal") or {}
+    return {
+        "connected": terms.get("connected_count"),
+        "alpha_usd": _num(alpha.get("net_alpha_usd"), 0) if alpha.get("available") else None,
+        "alpha_verdict": alpha.get("verdict"),
+        "pnl_30d": _num(lpt.get("pnl_30d_usd"), 0),
+        "win_30d": _num(lpt.get("win_rate_30d"), 0),
+        "trades_30d": lpt.get("n_30d"),
+        "ips_lp_pct": _num(fund.get("active_lp_pct"), 1),
+        "ips_status": fund.get("ips_lp_status"),
+        "ips_over": bool(fund.get("ips_over_cap")),
+    }
+
+
+def build_desk_widget(snapshot: dict, *, now: float | None = None) -> dict:
+    """LP Desk Vital: Morning Card + Catalyst & Signal + IHSG Watch, one payload."""
+    now = time.time() if now is None else now
+    gen = int(snapshot.get("generated_at") or 0)
+    return {
+        "v": WIDGET_VERSION,
+        "kind": "desk",
+        "generated_at": gen,
+        "generated_local": snapshot.get("generated_local"),
+        "age_min": max(0, int((now - gen) / 60)) if gen else None,
+        "tz": snapshot.get("tz_label"),
+        "morning": _morning(snapshot),
+        "catalysts": _catalysts(snapshot),
+        "signals": _signals(snapshot),
+        "ihsg": _ihsg(snapshot),
+        "lp": _lp(snapshot),
+        "digest": _short(snapshot.get("footer_digest"), 220),
+    }
+
+
+# ── AGY Office (read-only bridge to the agy-office plugin-data dir) ─────────
+
+
+def agy_widget_path(settings: dict | None = None) -> Path:
+    raw = (settings or {}).get("agy_widget_json") or os.environ.get("AGY_WIDGET_JSON")
+    if raw:
+        p = Path(str(raw)).expanduser()
+        return p / "widget.json" if p.is_dir() else p
+    base = os.environ.get("AGY_OFFICE_PLUGIN_DATA") or os.environ.get("PLUGIN_DATA")
+    root = Path(base).expanduser() if base else Path.home() / ".gemini" / "config" / "plugin-data" / "agy-office"
+    return root / "widget.json"
+
+
+def read_agy_widget(settings: dict | None = None, *, now: float | None = None) -> dict:
+    """Return the snapshot written by agy-office (dist/hook.mjs / dist/widget.mjs), fail-open."""
+    now = time.time() if now is None else now
+    path = agy_widget_path(settings)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("widget.json bukan object")
+    except FileNotFoundError:
+        return {
+            "v": WIDGET_VERSION, "kind": "agy", "available": False,
+            "reason": "widget.json belum ada — jalankan `node dist/widget.mjs` di agy-office atau tunggu hook berikutnya.",
+        }
+    except Exception as exc:  # corrupt / partial write
+        return {"v": WIDGET_VERSION, "kind": "agy", "available": False, "reason": _short(f"widget.json tidak terbaca: {exc}", 120)}
+    gen_ms = data.get("generatedAt") or 0
+    data["kind"] = "agy"
+    data["available"] = True
+    data["age_min"] = max(0, int((now * 1000 - float(gen_ms)) / 60000)) if gen_ms else None
+    return data

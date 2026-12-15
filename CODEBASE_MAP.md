@@ -48,6 +48,7 @@
 | `cryptomonitor/reversal_backtest.py` | 333 | Backtest lapisan reversal: probabilitas pantulan (MFE >= target), sisa risiko turun (MAE), | `reversal_predicates`, `summarize_reversal`, `reversal_shuffle_test`, `analyze_reversal` |
 | `cryptomonitor/reversal_report.py` | 296 | Bagian laporan & ringkasan terminal buat lapisan reversal dan peta zona beli terbaik. | `live_lines`, `rules_lines`, `backtest_lines`, `console_zones` |
 | `cryptomonitor/signals.py` | 220 | Skor beli. | `Feature`, `Score`, `funding_window`, `etf_window`, `build_features`, `etf_capitulation`, `is_invalidated`, `multiplier_for` |
+| `cryptomonitor/widget_feed.py` | 307 | Slim JSON feeds for the iPhone widgets: LP Desk Vital (`/api/widget/desk`) & AGY Office bridge (`/api/widget/agy`). | `build_desk_widget`, `agy_widget_path`, `read_agy_widget` |
 | `cryptomonitor/terminal_bridge.py` | 693 | Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas. | `discover_paths`, `read_all_terminals` |
 
 ## `deploy`
@@ -71,3 +72,12 @@
 | `tests/test_reversal.py` | 266 | Tes lapisan reversal & zona beli (v4). Nggak nyentuh jaringan. | `test_reversal_rules_locked`, `test_indicators_have_no_lookahead`, `test_btc_reversal_score_and_phases`, `test_exhaustion_is_gated_by_drawdown_core`, `test_hype_reversal_score_uses_mayer_and_pe`, `test_entry_zones_and_dca_plan_hype_invalidation`, `test_volume_support_nodes_finds_heavy_shelf`, `test_analyze_reversal_computes_mae_mfe_and_bounce` |
 | `tests/test_signals.py` | 330 | Tes logika sinyal. Nggak ada jaringan. | `test_rules_locked`, `test_v2_drawdown_is_the_core_and_sma_is_ignored`, `test_fear_alone_adds_nothing`, `test_funding_only_confirms_a_drawdown`, `test_etf_combo_band_and_capitulation`, `test_v1_needs_all_three_and_v2_does_not_use_sma`, `test_hype_invalidation_zeros_tranche_only_below_60`, `test_etf_lag_ignores_same_day_print` |
 | `tests/fixtures/farside_snippet.html` | 18 | – | – |
+
+## `ios`
+
+| File | Lines | Purpose | Primary Exports / Symbols |
+| :--- | ---: | :--- | :--- |
+| `ios/README.md` | 60 | Panduan install widget iPhone (Scriptable) | – |
+| `ios/LP Desk Vital.js` | 411 | Scriptable widget: Morning Card + Catalyst & Signal + IHSG Watch (small/medium/large/lock) | – |
+| `ios/AGY Office.js` | 223 | Scriptable widget: agent sessions, context %, blocked tools, TASKS.md | – |
+| `tests/test_widget_feed.py` | 144 | Widget feed unit + HTTP route tests | – |
