@@ -40,6 +40,11 @@ WARNING_NEWS_KW = (
     "outage", "halted", "paused", "lawsuit", "sec ", "regulator",
     "liquidation cascade", "oracle", "panic", "warning",
 )
+RETROSPECTIVE_NEWS_KW = (
+    "2025", "2024", "anniversary", "lessons from", "post-mortem", "postmortem",
+    "aftermath", "suspect", "arrest", "arrested", "launder", "laundered",
+    "recovered", "trial", "sentenced", "indicted", "recap", "look back",
+)
 
 VENUES: list[dict[str, Any]] = [
     {
@@ -47,8 +52,8 @@ VENUES: list[dict[str, Any]] = [
         "name": "HyperLend / Hyperliquid Earn USDC",
         "kind": "DeFi Lending",
         "asset": "USDC",
-        "llama_slugs": ["hyperlend", "hyperliquid"],
-        "yield_projects": ["hyperlend", "hyperliquid"],
+        "llama_slugs": ["hyperlend-pooled", "hyperlend", "hyperliquid-bridge", "hyperliquid"],
+        "yield_projects": ["hyperlend-pooled", "hyperlend", "hyperliquid"],
         "yield_kw": ["usdc"],
         "hack_kw": ["hyperlend", "hyperliquid"],
         "news_query": "(HyperLend OR \"Hyperliquid Earn\" OR Hyperliquid) (hack OR exploit OR \"bad debt\" OR pause OR outflow OR withdraw)",
@@ -64,7 +69,7 @@ VENUES: list[dict[str, Any]] = [
         "name": "Kamino Overall + RockawayX RWA USDC",
         "kind": "DeFi Lending + RWA Vault",
         "asset": "USDC",
-        "llama_slugs": ["kamino-lend", "kamino"],
+        "llama_slugs": ["kamino-lend", "kamino-liquidity", "kamino"],
         "yield_projects": ["kamino-lend", "kamino-liquidity", "kamino"],
         "yield_kw": ["usdc", "rockaway", "rwa"],
         "hack_kw": ["kamino", "rockaway"],
@@ -183,10 +188,11 @@ def classify_news_headlines(headlines: list[dict[str, Any]], venue_kw: list[str]
             continue
         matched_crit = [k for k in CRITICAL_NEWS_KW if k in low]
         matched_warn = [k for k in WARNING_NEWS_KW if k in low]
-        if matched_crit:
+        is_retro = any(k in low for k in RETROSPECTIVE_NEWS_KW)
+        if matched_crit and not is_retro:
             crit_hits.append({**item, "severity": "CRITICAL", "matched": matched_crit[:3]})
-        elif matched_warn:
-            warn_hits.append({**item, "severity": "WARNING", "matched": matched_warn[:3]})
+        elif matched_crit or matched_warn:
+            warn_hits.append({**item, "severity": "WARNING", "matched": (matched_crit or matched_warn)[:3]})
 
     return {
         "critical_count": len(crit_hits),
@@ -282,31 +288,85 @@ def evaluate_venue_safety(
     }
 
 
-def _fetch_protocol_tvl_series(slugs: list[str], timeout: float = 4.0) -> tuple[str | None, list[float]]:
+def _extract_tvl_series(data: dict[str, Any]) -> list[float]:
+    tvl_arr = data.get("tvl") or []
+    if isinstance(tvl_arr, list) and tvl_arr:
+        vals = [
+            float(p["totalLiquidityUSD"])
+            for p in tvl_arr
+            if isinstance(p, dict) and p.get("totalLiquidityUSD") is not None
+        ]
+        if vals:
+            return vals
+    # Fallback: aggregate chainTvls daily series (skipping borrowed/staking/pool2)
+    chain_tvls = data.get("chainTvls") or {}
+    if isinstance(chain_tvls, dict):
+        by_date: dict[int, float] = {}
+        for cname, cdata in chain_tvls.items():
+            low = str(cname).lower()
+            if any(skip in low for skip in ("borrowed", "staking", "pool2", "vesting", "offers")):
+                continue
+            arr = (cdata or {}).get("tvl") if isinstance(cdata, dict) else None
+            if not isinstance(arr, list):
+                continue
+            for p in arr:
+                if isinstance(p, dict) and p.get("date") is not None and p.get("totalLiquidityUSD") is not None:
+                    d = int(p["date"])
+                    by_date[d] = by_date.get(d, 0.0) + float(p["totalLiquidityUSD"])
+        if by_date:
+            return [by_date[d] for d in sorted(by_date)]
+    return []
+
+
+def _fetch_protocol_tvl_series(slugs: list[str], timeout: float = 12.0) -> tuple[str | None, list[float]]:
     for slug in slugs:
         try:
             data = _fetch_json(f"https://api.llama.fi/protocol/{urllib.parse.quote(slug)}", timeout=timeout)
-            tvl_arr = data.get("tvl") or []
-            if tvl_arr:
-                vals = [float(p["totalLiquidityUSD"]) for p in tvl_arr if p.get("totalLiquidityUSD") is not None]
+            if isinstance(data, dict):
+                vals = _extract_tvl_series(data)
                 if vals:
                     return slug, vals
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            break
         except Exception:
-            break
+            continue
+    # Lightweight fallback: /tvl/<slug> returns a single current TVL float (~12 bytes)
+    light_to = min(timeout, 6.0)
+    for slug in slugs:
+        try:
+            raw = _fetch_bytes(f"https://api.llama.fi/tvl/{urllib.parse.quote(slug)}", timeout=light_to).decode("utf-8").strip()
+            val = float(raw)
+            if math.isfinite(val) and val > 0:
+                return slug, [val]
+        except Exception:
+            continue
     return None, []
 
 
-def _fetch_usdc_peg(timeout: float = 6.0) -> float | None:
+def _fetch_usdc_peg(timeout: float = 8.0) -> float | None:
     try:
         data = _fetch_json("https://coins.llama.fi/prices/current/coingecko:usd-coin", timeout=timeout)
         px = ((data.get("coins") or {}).get("coingecko:usd-coin") or {}).get("price")
-        return round(float(px), 5) if px is not None else None
+        if px is not None:
+            return round(float(px), 5)
     except Exception:
-        return None
+        pass
+    try:
+        data = _fetch_json("https://api.coinbase.com/v2/prices/USDC-USD/spot", timeout=min(timeout, 6.0))
+        amt = (data.get("data") or {}).get("amount")
+        if amt is not None:
+            return round(float(amt), 5)
+    except Exception:
+        pass
+    try:
+        data = _fetch_json("https://api.kraken.com/0/public/Ticker?pair=USDCUSD", timeout=min(timeout, 6.0))
+        res = data.get("result") or {}
+        if res:
+            first = next(iter(res.values()))
+            c = (first.get("c") or [None])[0]
+            if c is not None:
+                return round(float(c), 5)
+    except Exception:
+        pass
+    return None
 
 
 def _fetch_recent_hacks(days: int = 14, timeout: float = 8.0) -> list[dict[str, Any]]:
@@ -363,7 +423,7 @@ def _fetch_yield_vaults(timeout: float = 10.0) -> list[dict[str, Any]]:
     try:
         data = _fetch_json("https://yields.llama.fi/pools", timeout=timeout)
         pools = data.get("data") or []
-        keep_proj = {"hyperlend", "hyperliquid", "kamino-lend", "kamino-liquidity", "kamino"}
+        keep_proj = {"hyperlend-pooled", "hyperlend", "hyperliquid", "kamino-lend", "kamino-liquidity", "kamino"}
         return [p for p in pools if str(p.get("project") or "").lower() in keep_proj]
     except Exception:
         return []
@@ -395,16 +455,17 @@ def _match_vault(pools: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str,
     }
 
 
-def fetch_venue_safety(timeout: float = 2.5) -> dict[str, Any]:
+def fetch_venue_safety(timeout: float = 12.0) -> dict[str, Any]:
     """Fetch live TVL, vaults, hacks, USDC peg, and incident news for all monitored venues in parallel."""
     from concurrent.futures import ThreadPoolExecutor
 
+    fast_to = min(timeout, 8.0)
     with ThreadPoolExecutor(max_workers=8) as ex:
-        f_usdc = ex.submit(_fetch_usdc_peg, timeout)
-        f_hacks = ex.submit(_fetch_recent_hacks, 14, timeout)
+        f_usdc = ex.submit(_fetch_usdc_peg, fast_to)
+        f_hacks = ex.submit(_fetch_recent_hacks, 14, fast_to)
         f_yields = ex.submit(_fetch_yield_vaults, timeout)
         f_tvls = {m["id"]: ex.submit(_fetch_protocol_tvl_series, m["llama_slugs"], timeout) for m in VENUES}
-        f_news = {m["id"]: ex.submit(_fetch_google_news_rss, m["news_query"], 7, timeout) for m in VENUES}
+        f_news = {m["id"]: ex.submit(_fetch_google_news_rss, m["news_query"], 7, fast_to) for m in VENUES}
 
         usdc_px = f_usdc.result()
         all_hacks = f_hacks.result()
