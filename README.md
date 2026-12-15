@@ -64,6 +64,8 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8800)
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
+- **Widget iPhone (Scriptable):** `ios/LP Desk Vital.js` (Morning Card + Catalyst & Signal + IHSG Watch) dan
+  `ios/AGY Office.js` (status agent), feed `/api/widget/desk` & `/api/widget/agy`. Panduan: [`ios/README.md`](ios/README.md).
 
 Ambang ada di `config.toml`. Jangan digeser cuma biar tabelnya hijau. Kalau lo ubah, tes yang ngunci angka itu (`tests/test_signals.py`, `tests/test_cycle.py`, `tests/test_reversal.py`) harus diubah juga, dan laporan wajib bilang aturannya beda.
 

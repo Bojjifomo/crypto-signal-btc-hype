@@ -29,6 +29,7 @@ from cryptomonitor.briefing_ui import render_briefing_html
 from cryptomonitor.lib import connect, repo_root
 from cryptomonitor.lp_pulse import build_lp_pulse_snapshot
 from cryptomonitor.lp_pulse_ui import render_lp_pulse_html
+from cryptomonitor.widget_feed import build_desk_widget, read_agy_widget
 
 _SECRET_SETTINGS = {"tg_bot_token", "helius_rpc_url", "dune_api_key"}
 
@@ -217,6 +218,24 @@ def make_handler(state: BriefingState):
                 self._send_json(snap)
                 return
 
+            if path in ("/api/widget", "/api/widget/desk", "/api/widget/agy"):
+                # iPhone widgets (ios/*.js): slim payloads, never trigger a fetch.
+                out: dict = {}
+                if path in ("/api/widget", "/api/widget/desk"):
+                    if state.has_warm_snapshot():
+                        out["desk"] = build_desk_widget(state.get_snapshot())
+                    else:
+                        out["desk"] = {"kind": "desk", "warming": True}
+                if path in ("/api/widget", "/api/widget/agy"):
+                    conn = connect(state.db_path)
+                    try:
+                        settings = get_settings(conn, state.cfg)
+                    finally:
+                        conn.close()
+                    out["agy"] = read_agy_widget(settings)
+                self._send_json(out if path == "/api/widget" else next(iter(out.values())))
+                return
+
             if path == "/api/lp-pulse":
                 win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
                 pulse = state.get_lp_pulse(window_hours=win_h, force_sync=False)
@@ -367,6 +386,7 @@ def run_server(
     print(f"[briefing] 3-Chain LP Pulse Poster (Solana/Elysium/RH): {url}/lp-pulse", flush=True)
     print(f"[briefing] Chart Workstation BTC/HYPE: {url}/dashboard", flush=True)
     print(f"[briefing] JSON API: {url}/api/briefing & {url}/api/lp-pulse", flush=True)
+    print(f"[briefing] iPhone widget feed: {url}/api/widget/desk & {url}/api/widget/agy", flush=True)
     print("[briefing] menarik data awal di background (auto-sync tiap 6 jam)...", flush=True)
 
     if open_browser:
