@@ -2150,6 +2150,7 @@ def build_briefing_snapshot(
             evaluate_volatility_triage,
             fetch_bond_regime,
         )
+        from cryptomonitor.venue_safety import fetch_venue_safety
 
         jobs = {
             "macro": (slow_ttl, force_slow, lambda: fetch_macro_calendar(cfg, tz_offset, tz_label)),
@@ -2157,6 +2158,7 @@ def build_briefing_snapshot(
             "etf": (slow_ttl, force_slow, lambda: fetch_btc_etf_flows(connect(db_path), cfg)),
             "regime": (fast_ttl, force_fast, lambda: fetch_market_regime(cfg)),
             "bond_regime": (fast_ttl, force_fast, fetch_bond_regime),
+            "venue_safety": (fast_ttl, force_fast, fetch_venue_safety),
             "airdrop_radar": (slow_ttl, force_slow, fetch_airdrop_radar),
             "holdings_deep": (slow_ttl, force_slow, lambda: fetch_three_coin_deep(cfg)),
             "nvda": (slow_ttl, force_slow, lambda: fetch_nvda_deep(cfg)),
@@ -2179,7 +2181,7 @@ def build_briefing_snapshot(
                 to_run[name] = (cached, fn)
 
         if to_run:
-            with ThreadPoolExecutor(max_workers=12) as ex:
+            with ThreadPoolExecutor(max_workers=16) as ex:
                 futs = {name: ex.submit(fn) for name, (_, fn) in to_run.items()}
                 for name, fut in futs.items():
                     cached, _ = to_run[name]
@@ -2203,6 +2205,7 @@ def build_briefing_snapshot(
         deep_data = sections["holdings_deep"].get("data") or {}
         ihsg_data = sections["ihsg"].get("data") or {}
         bond_regime = sections["bond_regime"].get("data") or {}
+        venue_safety = sections["venue_safety"].get("data") or {}
         airdrop_radar = sections["airdrop_radar"].get("data") or {}
 
         # Backfill regime usdidr from TradingView FX_IDC if cached regime lacked it
@@ -2336,6 +2339,7 @@ def build_briefing_snapshot(
             "nvda": nvda,
             "ihsg": ihsg_data,
             "bond_regime": bond_regime,
+            "venue_safety": venue_safety,
             "priced_in": priced_in,
             "bottom_outliers": bottom_outliers,
             "airdrop_radar": airdrop_radar,

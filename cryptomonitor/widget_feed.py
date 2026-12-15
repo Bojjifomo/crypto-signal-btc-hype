@@ -252,8 +252,45 @@ def _lp(snapshot: dict) -> dict:
     }
 
 
+# ── Venue Safety & Bank-Run Guard ───────────────────────────────────────────
+
+
+def _venue_safety(snapshot: dict) -> dict | None:
+    vs = snapshot.get("venue_safety") or {}
+    venues = vs.get("venues") or []
+    if not venues and vs.get("usdc_price") is None:
+        return None
+    short_names = {
+        "hyperlend_usdc": "HyperLend",
+        "kamino_rockaway": "Kamino",
+        "bybit": "Bybit",
+    }
+    items = []
+    for v in venues:
+        if not isinstance(v, dict):
+            continue
+        tv = v.get("tvl") or {}
+        flags = (v.get("red_flags") or []) + (v.get("warnings") or [])
+        items.append({
+            "id": v.get("id"),
+            "name": short_names.get(str(v.get("id") or ""), _short(v.get("name"), 14)),
+            "status": v.get("status"),
+            "sev": v.get("severity") or "OK",
+            "tone": _tone(v.get("tone"), "green"),
+            "chg1d": _num(tv.get("chg_1d_pct"), 1),
+            "z1d": _num(tv.get("zscore_1d"), 1),
+            "flag": _short(flags[0], 48) if flags else None,
+        })
+    return {
+        "status": vs.get("overall_status") or "ALL SAFE",
+        "tone": _tone(vs.get("overall_tone"), "green"),
+        "usdc": _num(vs.get("usdc_price"), 4),
+        "venues": items,
+    }
+
+
 def build_desk_widget(snapshot: dict, *, now: float | None = None) -> dict:
-    """LP Desk Vital: Morning Card + Catalyst & Signal + IHSG Watch, one payload."""
+    """LP Desk Vital: Morning Card + Catalyst & Signal + IHSG Watch + Venue Safety, one payload."""
     now = time.time() if now is None else now
     gen = int(snapshot.get("generated_at") or 0)
     return {
@@ -267,6 +304,7 @@ def build_desk_widget(snapshot: dict, *, now: float | None = None) -> dict:
         "catalysts": _catalysts(snapshot),
         "signals": _signals(snapshot),
         "ihsg": _ihsg(snapshot),
+        "safety": _venue_safety(snapshot),
         "lp": _lp(snapshot),
         "digest": _short(snapshot.get("footer_digest"), 220),
     }

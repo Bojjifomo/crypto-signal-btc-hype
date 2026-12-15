@@ -496,6 +496,20 @@ def format_cli_digest(snapshot: dict) -> str:
             for idx, q in enumerate(vt.get("questions") or [], 1):
                 lines.append(f"      {idx}) {q}")
 
+    vs = snapshot.get("venue_safety") or {}
+    if vs.get("venues"):
+        u_px = f"${float(vs['usdc_price']):.4f}" if vs.get("usdc_price") is not None else "–"
+        lines.append("")
+        lines.append(f"VENUE SAFETY & BANK-RUN GUARD [{vs.get('overall_status', '–')}] (USDC {u_px}):")
+        for v in vs["venues"]:
+            tv = v.get("tvl") or {}
+            tvl_s = f"${tv['tvl_usd']/1e6:,.1f}M" if tv.get("tvl_usd") else "–"
+            c1 = f"{tv['chg_1d_pct']:+.1f}%" if tv.get("chg_1d_pct") is not None else "–"
+            z1 = f"Z={tv['zscore_1d']:+.1f}" if tv.get("zscore_1d") is not None else "Z=–"
+            lines.append(f"  - {v['name']}: [{v['status']}] TVL {tvl_s} (1H {c1}, {z1})")
+            for rf in (v.get("red_flags") or [])[:2]:
+                lines.append(f"      RED FLAG: {rf}")
+
     lines.append("")
     lines.append(f"Digest: {snapshot.get('footer_digest', '')}")
     return "\n".join(lines)

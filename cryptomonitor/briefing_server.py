@@ -96,12 +96,11 @@ class BriefingState:
                 self._pulse_cache.pop(168 if win == 24 else 24, None)
         return snap
 
-    def invalidate_memory(self) -> dict:
-        """Rebuild snapshot quickly from SQLite cache (for catalyst/settings edits)."""
+    def invalidate_memory(self) -> None:
+        """Drop in-memory snapshot so the next /api/briefing rebuilds cleanly from SQLite cache."""
         with self._lock:
             self._snapshot = None
             self._pulse_cache.clear()
-        return self.get_snapshot(force_fast=False, force_slow=False)
 
     def start_background(self) -> None:
         if self._thread and self._thread.is_alive():

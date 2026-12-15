@@ -6,11 +6,11 @@
 // Data: Morning Desk di Mac mini (crypto-signal-btc-hype :8800) → /api/widget/desk
 //
 // Ukuran:
-//   Small   = posture, BTC/HYPE, event makro berikutnya, skor IHSG
-//   Medium  = parameter widget pilih fokus: (kosong)=vital · morning · catalyst · ihsg
-//   Large   = semuanya: Morning, Catalyst, Signal, IHSG + bank, LP alpha & IPS
-//   Lock Screen: Rectangular (BTC/HYPE + makro + IHSG), Circular (guard HYPE; param "ihsg" = skor IHSG),
-//                Inline (BTC + event berikutnya)
+//   Small   = posture, BTC/HYPE, event makro berikutnya, skor IHSG, Venue Safety
+//   Medium  = parameter widget pilih fokus: (kosong)=vital · morning · catalyst · ihsg · safety
+//   Large   = semuanya: Morning, Catalyst, Signal, IHSG + bank, Venue Safety, LP alpha & IPS
+//   Lock Screen: Rectangular (BTC/HYPE + makro + Venue Safety/IHSG), Circular (guard HYPE; param "ihsg" / "safety"),
+//                Inline (BTC + event berikutnya; auto-switch ke 🛡 EXIT kalau ada venue CRITICAL)
 //
 // Ganti SITE ke alamat Mac mini lu lewat Tailscale (MagicDNS / IP 100.x), tanpa "/" di akhir.
 const SITE = "http://mac-mini:8800";
@@ -242,6 +242,27 @@ function lpFooter(parent, d, size = 8.5) {
   return r;
 }
 
+function safetyLine(parent, d, size = 9) {
+  const sf = d.safety;
+  if (!sf) return null;
+  const r = row(parent, 5);
+  text(r, "🛡", size, tone(sf.tone), "bold");
+  const shortSt = sf.tone === "red" ? "EXIT NOW" : sf.tone === "amber" ? "WATCH" : "ALL SAFE";
+  pill(r, shortSt, tone(sf.tone), size - 1.5);
+  if (sf.usdc != null) {
+    const uCol = sf.usdc < 0.99 ? C.red : sf.usdc < 0.995 ? C.amber : C.dim;
+    text(r, `USDC $${sf.usdc.toFixed(4)}`, size - 0.5, uCol, "mono");
+  }
+  const vs = sf.venues || [];
+  const bad = vs.find((v) => v.sev === "CRITICAL") || vs.find((v) => v.sev === "WARNING");
+  if (bad) {
+    text(r, `${bad.name}${bad.chg1d != null ? ` ${pct(bad.chg1d, 1)}` : ""}`, size - 0.5, tone(bad.tone), "bold");
+  } else if (vs.length) {
+    text(r, vs.map((v) => v.name).join(" · "), size - 1, C.dim);
+  }
+  return r;
+}
+
 // ── layout per ukuran ────────────────────────────────────────────────────
 function small(w, d, offline) {
   header(w, d, offline, true);
@@ -263,12 +284,34 @@ function small(w, d, offline) {
     pill(r, `${ih.score}/${ih.max}`, tone(ih.tone), 8);
   }
   w.addSpacer();
-  alertLine(w, d, 8.5) || pulseLine(w, d, 8.5);
+  const sf = d.safety;
+  if (sf && (sf.tone === "red" || sf.tone === "amber")) safetyLine(w, d, 8.5);
+  else alertLine(w, d, 8.5) || safetyLine(w, d, 8.5) || pulseLine(w, d, 8.5);
 }
 
 function medium(w, d, offline, mode) {
   header(w, d, offline);
   w.addSpacer(5);
+  if (mode === "safety") {
+    const sf = d.safety;
+    if (!sf) {
+      text(w, "🛡 Venue Safety belum tersedia", 10, C.dim, "semibold");
+      return;
+    }
+    safetyLine(w, d, 10.5);
+    w.addSpacer(4);
+    for (const v of (sf.venues || []).slice(0, 3)) {
+      const r = row(w, 5);
+      text(r, "●", 9, tone(v.tone), "bold");
+      text(r, v.name, 9.5, C.ink, "bold");
+      if (v.chg1d != null) text(r, `1H ${pct(v.chg1d, 1)}`, 9, signTone(v.chg1d), "mono");
+      if (v.z1d != null) text(r, `Z${v.z1d >= 0 ? "+" : ""}${v.z1d.toFixed(1)}`, 8.5, v.z1d <= -2.2 ? C.red : C.dim, "semibold");
+      r.addSpacer();
+      pill(r, v.sev === "CRITICAL" ? "EXIT" : v.sev === "WARNING" ? "WATCH" : "SAFE", tone(v.tone), 8);
+      if (v.flag) text(w, `  ⚠ ${v.flag}`, 8, tone(v.tone), "semibold", 1);
+    }
+    return;
+  }
   if (mode === "catalyst") {
     catalystRows(w, d, 4, 9.5);
     w.addSpacer();
@@ -309,7 +352,9 @@ function medium(w, d, offline, mode) {
   w.addSpacer(2);
   ihsgLine(w, d, 9.5);
   w.addSpacer();
-  alertLine(w, d, 9) || catalystRows(w, d, 1, 9);
+  const sf = d.safety;
+  if (sf && (sf.tone === "red" || sf.tone === "amber")) safetyLine(w, d, 9);
+  else alertLine(w, d, 9) || safetyLine(w, d, 9) || catalystRows(w, d, 1, 9);
 }
 
 function large(w, d, offline) {
@@ -341,6 +386,10 @@ function large(w, d, offline) {
     const r = row(w, 9);
     for (const b of ih.banks || []) text(r, `${b.sym} ${idr(b.px)} ${pct(b.chg1d, 1)}`, 8.5, signTone(b.chg1d), "semibold");
   }
+  if (d.safety) {
+    w.addSpacer(5);
+    safetyLine(w, d, 9);
+  }
   w.addSpacer();
   lpFooter(w, d, 8.5);
 }
@@ -354,15 +403,27 @@ function lockRect(w, d) {
   text(w, l1 || "LP Desk", 12, Color.white(), "semibold");
   const mc = m.macro || {};
   text(w, mc.next ? `${mc.next} · ${hrs(mc.hours)}` : mc.badge || "Makro clear", 11, Color.white());
+  const sf = d.safety;
+  const badV = sf && (sf.venues || []).find((v) => v.sev === "CRITICAL" || v.sev === "WARNING");
   const ih = d.ihsg;
   const al = ((d.signals || {}).alerts || [])[0];
-  text(w, al ? `⚠︎ ${al.title}` : ih ? `IHSG ${idr(ih.px)} · ${ih.score}/${ih.max}` : "", 11, Color.white());
+  const l3 = badV ? `🛡 ${badV.sev === "CRITICAL" ? "EXIT" : "WATCH"}: ${badV.name}`
+    : al ? `⚠︎ ${al.title}`
+    : sf && sf.usdc != null && sf.usdc < 0.995 ? `🛡 USDC $${sf.usdc.toFixed(4)}`
+    : ih ? `IHSG ${idr(ih.px)} · ${ih.score}/${ih.max}` : "";
+  text(w, l3, 11, Color.white());
 }
 
 function lockCircle(w, d, mode) {
   w.addAccessoryWidgetBackground = true;
   const s = col(w, 0);
   s.centerAlignContent();
+  if (mode === "safety" && d.safety) {
+    text(s, "VENUE", 8, Color.white(), "bold").centerAlignText();
+    const lbl = d.safety.tone === "red" ? "EXIT!" : d.safety.tone === "amber" ? "WATCH" : "SAFE";
+    text(s, lbl, 13, Color.white(), "bold").centerAlignText();
+    return;
+  }
   if (mode === "ihsg" && d.ihsg) {
     text(s, "IHSG", 9, Color.white(), "bold").centerAlignText();
     text(s, `${d.ihsg.score}/${d.ihsg.max}`, 16, Color.white(), "bold").centerAlignText();
@@ -374,6 +435,12 @@ function lockCircle(w, d, mode) {
 }
 
 function lockInline(w, d) {
+  const sf = d.safety;
+  if (sf && sf.tone === "red") {
+    const bad = (sf.venues || []).find((v) => v.sev === "CRITICAL");
+    text(w, `🛡 EXIT ${bad ? bad.name : "VENUE"}${sf.usdc != null ? ` · USDC $${sf.usdc.toFixed(3)}` : ""}`, 12, Color.white());
+    return;
+  }
   const m = d.morning || {};
   const btc = (m.coins || []).find((c) => c.sym === "BTC");
   const mc = m.macro || {};
