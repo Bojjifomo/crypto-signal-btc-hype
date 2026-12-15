@@ -42,6 +42,16 @@ def _snapshot() -> dict:
                         {"symbol": "ASII", "price": 5000, "change_1d": 0.1}],
         },
         "bond_regime": {"label": "RISK-ON", "tone": "green", "us10y": 4.12},
+        "venue_safety": {
+            "usdc_price": 0.9999,
+            "overall_status": "WATCH / REDUCE",
+            "overall_tone": "amber",
+            "venues": [
+                {"id": "hyperlend_usdc", "name": "HyperLend / Hyperliquid Earn USDC", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"chg_1d_pct": 1.2, "zscore_1d": 0.4}, "red_flags": [], "warnings": []},
+                {"id": "kamino_rockaway", "name": "Kamino Overall + RockawayX RWA USDC", "status": "WATCH / REDUCE", "severity": "WARNING", "tone": "amber", "tvl": {"chg_1d_pct": -9.4, "zscore_1d": -2.6}, "red_flags": [], "warnings": ["TVL Outflow Abnormal: 1H -9.4%"]},
+                {"id": "bybit", "name": "Bybit (CEX Custody)", "status": "SAFE / NORMAL", "severity": "OK", "tone": "green", "tvl": {"chg_1d_pct": 0.3, "zscore_1d": 0.1}, "red_flags": [], "warnings": []},
+            ],
+        },
         "bottom_outliers": {
             "BTC": {"score": 40, "verdict": "NORMAL", "tone": "neutral", "is_outlier_bottom": False},
             "HYPE": {"score": 72, "verdict": "OUTLIER BOTTOM", "tone": "green", "is_outlier_bottom": True, "rsi_14": 27.4},
@@ -95,13 +105,18 @@ def test_build_desk_widget_core_fields():
     assert ih["score"] == 3 and ih["tone"] == "amber" and ih["usdidr"] == 16420
     assert [b["sym"] for b in ih["banks"]] == ["BBCA"]
 
+    sf = w["safety"]
+    assert sf["status"] == "WATCH / REDUCE" and sf["tone"] == "amber" and sf["usdc"] == 0.9999
+    assert [v["name"] for v in sf["venues"]] == ["HyperLend", "Kamino", "Bybit"]
+    assert sf["venues"][1]["chg1d"] == -9.4 and sf["venues"][1]["z1d"] == -2.6 and "TVL Outflow" in sf["venues"][1]["flag"]
+
     assert w["lp"]["alpha_usd"] == 312.0 and w["lp"]["ips_over"] is True
     assert len(json.dumps(w)) < 6000  # stays small for the widget
 
 
 def test_build_desk_widget_empty_snapshot_is_fail_open():
     w = build_desk_widget({}, now=NOW)
-    assert w["age_min"] is None and w["ihsg"] is None
+    assert w["age_min"] is None and w["ihsg"] is None and w["safety"] is None
     assert w["morning"]["coins"] == [] and w["catalysts"] == []
 
 
