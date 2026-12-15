@@ -169,6 +169,7 @@ def get_settings(conn: sqlite3.Connection, cfg: dict) -> dict:
         "elysium_terminal_dir": os.environ.get("ELYSIUM_TERMINAL_DATA", ""),
         "dlmm_data_dir": os.environ.get("DLMM_DATA_DIR", ""),
         "fund_db": os.environ.get("FUND_DB", ""),
+        "agy_widget_json": os.environ.get("AGY_WIDGET_JSON", ""),
         "fault_lp_url": os.environ.get("FAULT_LP_URL", str(bcfg.get("fault_lp_url", "http://localhost:8505"))),
         "tg_bot_token": os.environ.get("TG_BOT_TOKEN", ""),
         "tg_chat_id": os.environ.get("TG_CHAT_ID", ""),
@@ -193,7 +194,7 @@ def save_settings(conn: sqlite3.Connection, updates: dict) -> dict:
         "tz_offset_hours", "tz_label", "dlmm_wallet", "evm_lp_wallet",
         "lp_terminal_dir", "lp_monthly_infra_usd",
         "rh_wallet_db", "rh_terminal_dir", "elysium_wallet_db", "elysium_terminal_dir",
-        "dlmm_data_dir", "fund_db", "fault_lp_url", "tg_bot_token", "tg_chat_id",
+        "dlmm_data_dir", "fund_db", "agy_widget_json", "fault_lp_url", "tg_bot_token", "tg_chat_id",
         "helius_rpc_url", "solana_fleet_wallets", "dune_api_key", "dune_query_id",
         "stress_defaults", "earnings_tickers", "desk_title", "desk_brand",
     }
