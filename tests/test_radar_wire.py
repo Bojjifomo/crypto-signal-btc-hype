@@ -459,3 +459,27 @@ def test_bad_cache_and_transport(state, monkeypatch):
     wire.run(True)
     assert wire.result["tape"]["FNG"]["stale"]
     assert wire.result["health"]["sources"]["fng"]["error"] == "invalid_payload"
+
+
+def test_zerohedge_filter_and_integer_brief_counts():
+    rows = [
+        dict(title="Local Politician Scandal Sparks Protest", url="https://zerohedge.com/1", source="zerohedge", published_at=NOW - 60, stale=False),
+        dict(title="US 10Y Treasury Yield Jumps Above 5% After Hot CPI", url="https://zerohedge.com/2", source="zerohedge", published_at=NOW - 120, stale=False),
+        dict(title="Solana DeFi Volume Surges", url="https://theblock.co/1", source="block", published_at=NOW - 90, stale=False),
+    ]
+    out = w.headlines(rows, NOW)
+    titles = [i["title"] for i in out]
+    assert "Local Politician Scandal Sparks Protest" not in titles
+    assert "US 10Y Treasury Yield Jumps Above 5% After Hot CPI" in titles
+    assert "Solana DeFi Volume Surges" in titles
+
+    d = w.desk_data(
+        {"generated_at": NOW, "core": {"assets": {"BTC": {"v2_mult": 1.5}, "HYPE": {"v2_mult": 0}}}},
+        {"generated_at": NOW, "chains": {"solana": {"activity": {"active_lps": 2}}}},
+        {"available": True, "attention_count": 0, "journal_at": NOW},
+    )
+    tape = {k: None for k in ("BTC", "STABLE_7D", "HL_BTC_FUNDING", "TNX")}
+    brief = w.morning(tape, d)
+    assert "solana 2" in brief["bullets"][1] and "solana 2.00" not in brief["bullets"][1]
+    assert "Farmer alerts 0" in brief["bullets"][2] and "Farmer alerts 0.00" not in brief["bullets"][2]
+    assert "HYPE 0.00×" in brief["bullets"][2]

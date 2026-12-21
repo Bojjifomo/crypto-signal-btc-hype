@@ -223,12 +223,26 @@ CATEGORIES = {
 }
 
 
+ZH_MARKET_RE = re.compile(
+    r"\b(fed|fomc|powell|ecb|boj|pboc|rate|rates|yield|yields|treasury|treasuries|bond|bonds|"
+    r"inflation|cpi|pce|ppi|gdp|payroll|jobs|unemployment|recession|tariff|tariffs|trade war|"
+    r"dollar|dxy|yen|yuan|euro|fx|vix|gold|silver|oil|wti|brent|opec|copper|commodit|"
+    r"stock|stocks|equit|s&p|sp500|nasdaq|dow|wall street|nvda|nvidia|ai capex|earnings|"
+    r"bank|banks|banking|credit|debt|deficit|liquidity|repo|qe|qt|stimulus|default|"
+    r"crypto|bitcoin|btc|ethereum|eth|solana|sol|hype|hyperliquid|defi|stablecoin|etf|"
+    r"sec|cftc|sanction|sanctions|china|taiwan|iran|russia|hormuz|suez|energy|nuclear|geopolit)\b",
+    re.I,
+)
+
+
 def headlines(rows, now):
     out = []
     for r in sorted(
         rows, key=lambda x: (x["stale"], -(x["published_at"] or 0), x["source"])
     ):
         title = unicodedata.normalize("NFKC", r["title"]).casefold()
+        if r.get("source") == "zerohedge" and not ZH_MARKET_RE.search(title):
+            continue
         tokens = set(
             re.findall(
                 r"\w+",
@@ -680,7 +694,8 @@ def morning(tape, d):
         evidence.append(
             dict(metric=k, value=v, source=src, as_of=ts or d["as_of"], stale=stale)
         )
-        return f"{v:,.2f}{unit}" + (" (stale)" if stale else "")
+        fmt = f"{v:,d}" if (not unit and isinstance(v, int) and not isinstance(v, bool)) else f"{v:,.2f}"
+        return f"{fmt}{unit}" + (" (stale)" if stale else "")
 
     def quote_text(k, key="value"):
         q = tape[k] or {}
