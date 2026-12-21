@@ -147,6 +147,9 @@ h2{margin:0 0 8px;font-size:18px;}p{margin:0;color:#524E47;font-size:13.5px;line
 
 
 def make_handler(state: BriefingState):
+    from .radar_wire import WireState, same_origin
+    wire = WireState(state)
+
     class BriefingHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args) -> None:
             if args and str(args[1]).startswith(("4", "5")):
@@ -182,6 +185,12 @@ def make_handler(state: BriefingState):
             path = parsed.path
             qs = parse_qs(parsed.query)
 
+            if path == "/api/wire":
+                self._send_json(wire.get())
+                return
+            if path == "/api/wire/refresh":
+                self._send_json({"error": "method_not_allowed"}, 405)
+                return
             if path in ("/", "/index.html", "/briefing"):
                 if not state.has_warm_snapshot() and state._thread and state._thread.is_alive():
                     self._send_html(_WARMUP_HTML)
@@ -265,6 +274,13 @@ def make_handler(state: BriefingState):
             path = parsed.path
             qs = parse_qs(parsed.query)
 
+            if path == "/api/wire/refresh":
+                if not same_origin(self.headers):
+                    self._send_json({"error": "forbidden"}, 403)
+                    return
+                started = wire.schedule(force=True)
+                self._send_json({"accepted": True, "refreshing": wire.busy, "coalesced": not started}, 202)
+                return
             if path == "/api/refresh":
                 snap = state.get_snapshot(force_fast=True, force_slow=True)
                 self._send_json(snap)
@@ -355,6 +371,7 @@ def make_handler(state: BriefingState):
                 return
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
 
+    BriefingHandler.wire_stop = wire.stop
     return BriefingHandler
 
 
@@ -397,6 +414,7 @@ def run_server(
     except KeyboardInterrupt:
         print("\n[briefing] dimatikan.", flush=True)
     finally:
+        server.RequestHandlerClass.wire_stop.set()
         state.stop_background()
         server.server_close()
     return 0

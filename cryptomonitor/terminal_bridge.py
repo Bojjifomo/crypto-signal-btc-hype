@@ -691,3 +691,78 @@ def read_all_terminals(settings: dict) -> dict:
         "dlmm": dlmm_info,
         "fund": fund_info,
     }
+
+
+def read_1bin_farmer(data_dir: Path | None = None) -> dict:
+    """Aggregate local farmer telemetry without returning task contents."""
+    root = data_dir or Path(__file__).resolve().parents[2] / "solana-1bin-farmer/data"
+    result = dict(
+        available=False,
+        tasks=None,
+        active=None,
+        requires_attention=None,
+        attention_count=None,
+        journal_at=None,
+        tape_count=None,
+    )
+
+    def attention(row):
+        return (
+            row.get("requires_attention") is True
+            or str(row.get("status")).lower() == "requires_attention"
+        )
+
+    try:
+        with (root / "farmer_tasks.json").open("rb") as f:
+            rows = json.loads(f.read(2_000_000))
+        if isinstance(rows, dict):
+            rows = rows.get("tasks", rows)
+        if isinstance(rows, dict):
+            rows = list(rows.values())
+        if isinstance(rows, list) and all(isinstance(r, dict) for r in rows):
+            count = sum(map(attention, rows))
+            result.update(
+                available=True,
+                tasks=len(rows),
+                active=sum(
+                    str(r.get("status", r.get("state"))).lower()
+                    in ("active", "running", "open")
+                    for r in rows
+                ),
+                attention_count=count,
+                requires_attention=bool(count),
+            )
+    except (OSError, ValueError, RecursionError):
+        pass
+    try:
+        with (root / "journal.jsonl").open("rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 131072))
+            for line in reversed(f.readlines()):
+                try:
+                    entry = json.loads(line)
+                    if not isinstance(entry, dict):
+                        continue
+                    ts = int(
+                        _parse_ts(
+                            entry.get("ts") or entry.get("timestamp") or entry.get("at")
+                        )
+                    )
+                    if attention(entry):
+                        result.update(available=True, requires_attention=True)
+                    if ts > 0:
+                        result.update(available=True, journal_at=ts)
+                        break
+                except (ValueError, OverflowError, RecursionError):
+                    continue
+    except OSError:
+        pass
+    try:
+        result.update(
+            available=True,
+            tape_count=sum(
+                p.is_file() and not p.is_symlink() for p in (root / "tape").iterdir()
+            ),
+        )
+    except OSError:
+        pass
+    return result
