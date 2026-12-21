@@ -185,6 +185,10 @@ def make_handler(state: BriefingState):
             path = parsed.path
             qs = parse_qs(parsed.query)
 
+            if path in ("/wire", "/radar"):
+                from .wire_ui import render_wire_html
+                self._send_html(render_wire_html())
+                return
             if path == "/api/wire":
                 self._send_json(wire.get())
                 return

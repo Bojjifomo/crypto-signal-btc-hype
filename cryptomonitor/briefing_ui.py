@@ -462,6 +462,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
   <a class="nav-chip" href="#sec-etf">BTC Spot ETF</a>
   <a class="nav-chip" href="#sec-lp">3-Chain LP</a>
   <a class="nav-chip" href="/lp-pulse" style="border-color:var(--rule);color:var(--rule);font-weight:800;">⚡ LP Pulse Poster →</a>
+  <a class="nav-chip" href="/wire">The Wire →</a>
   <a class="nav-chip" href="#sec-venue-safety" style="border-color:#0f766e;color:#0f766e;font-weight:700;">🛡 Venue Safety</a>
   <a class="nav-chip" href="#sec-harness">Stress Test &amp; Harness</a>
 </nav>
