@@ -16,6 +16,7 @@ from urllib.request import (
 )
 import xml.etree.ElementTree as ET
 from .terminal_bridge import read_1bin_farmer
+from .wire_desk import build_hub, tag_news
 
 DAY = 86400
 CG = "https://api.coingecko.com/api/v3/"
@@ -679,7 +680,13 @@ def desk_data(s, pulse, farmer):
         ),
         ihsg=watch,
         catalysts=[
-            dict(title=c.get("title"), when=c.get("when_label"), impact=c.get("tag"))
+            dict(
+                id=c.get("id"),
+                title=c.get("title"),
+                when=c.get("when_label"),
+                detail=c.get("detail"),
+                impact=c.get("tag"),
+            )
             for c in s.get("catalysts") or []
         ],
     )
@@ -834,7 +841,11 @@ def snapshot(rows, desk, now):
         )
     if macro.get("TYX"):
         desk["bond"]["yield_30y"] = macro["TYX"]["value"]
-    coins = data.get("cg_markets", [])
+    # The page never draws per-coin sparklines, and they are most of the payload.
+    coins = [
+        {f: v for f, v in c.items() if f != "sparkline"}
+        for c in data.get("cg_markets", [])
+    ]
     tape = {
         s: next(
             (
@@ -917,6 +928,16 @@ def snapshot(rows, desk, now):
     )
 
 
+def hub(s, result, now):
+    """Analysis layer. A malformed desk section degrades to feeds only, never a 500."""
+    result["news"] = tag_news(result["news"])
+    for payload in (s, {}):
+        with suppress(Exception):
+            view = build_hub(payload, result, now)
+            json.dumps(view, allow_nan=False)
+            return view
+
+
 def failure(exc, prev, now):
     failures = prev.get("failures", 0) + 1
     retry = now + min(3600, 60 * 2 ** min(6, failures - 1))
@@ -977,9 +998,18 @@ class WireState:
         self.busy = False
         self.due = 0
         self.last_manual = -100
-        self.result = snapshot({}, desk_data({}, {}, {}), int(time.time()))
+        now = int(time.time())
+        self.result = snapshot({}, desk_data({}, {}, {}), now)
+        self.result["hub"] = hub({}, self.result, now)
         self.ai_key = None
         self.ai = None
+        self.farmer = {}
+        self.desk_snapshot = {}
+
+    def nudge(self):
+        """Republish on the next poll instead of waiting out the 15s gap."""
+        with self.lock:
+            self.due = 0
 
     def schedule(self, force=False):
         with self.lock:
@@ -1002,14 +1032,24 @@ class WireState:
 
     def publish(self):
         with self.state._lock:
-            s = self.state._snapshot or {}
+            # Saving a catalyst or a setting drops the warm snapshot. Keep showing the
+            # last one until the rebuild at the end of run() lands.
+            s = self.state._snapshot or self.desk_snapshot
             pulse = self.state._pulse_cache.get(24) or {}
         try:
             desk = desk_data(s, pulse, self.farmer)
             json.dumps(desk, allow_nan=False)
         except Exception:
-            desk = desk_data({}, {}, self.farmer)
-        result = snapshot(self.rows, desk, int(time.time()))
+            s, desk = {}, desk_data({}, {}, self.farmer)
+        self.desk_snapshot = s
+        now = int(time.time())
+        result = snapshot(self.rows, desk, now)
+        result["hub"] = hub(s, result, now)
+        dca = self.state.cfg.get("dca", {})
+        result["hub"]["base_idr"] = {
+            "BTC": dca.get("btc_base_idr"),
+            "HYPE": dca.get("hype_base_idr"),
+        }
         if result["brief"]["evidence"] == self.ai_key:
             result["brief"]["synthesis"] = self.ai
         self.result = result
@@ -1082,6 +1122,9 @@ class WireState:
                     if db is not None:
                         with suppress(sqlite3.Error):
                             save(db, k, self.rows[k])
+            if self.state._thread and not self.state.has_warm_snapshot():
+                self.state.get_snapshot()
+                self.publish()
             evidence = self.result["brief"]["evidence"]
             if evidence != self.ai_key:
                 self.ai = synthesize(evidence)
