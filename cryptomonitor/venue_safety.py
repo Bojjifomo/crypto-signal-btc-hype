@@ -19,6 +19,7 @@ from __future__ import annotations
 import email.utils
 import json
 import math
+import re
 import ssl
 import statistics
 import time
@@ -44,6 +45,27 @@ RETROSPECTIVE_NEWS_KW = (
     "2025", "2024", "anniversary", "lessons from", "post-mortem", "postmortem",
     "aftermath", "suspect", "arrest", "arrested", "launder", "laundered",
     "recovered", "trial", "sentenced", "indicted", "recap", "look back",
+)
+
+# Serangan yang digagalkan bukan insiden. Pola sengaja sempit: kata kerjanya harus kena ke serangannya,
+# supaya "blocks withdrawals after exploit" tetap kritis.
+_ATTACK = r"(?:exploit|hack|hacking|attack)"
+_FOILED = r"(?:block|thwart|foil|prevent|repel|stop)(?:s|ed|ing|led|ling|ped|ping)?"
+DEFENDED_NEWS_RE = re.compile(
+    rf"\b{_FOILED}\s+(?:(?!after\b|amid\b|following\b|withdraw|redemption|deposit|user|fund)\S+\s+){{0,3}}{_ATTACK}s?\b"
+    rf"|\b{_ATTACK}\s+attempts?\s+(?:(?:is|was|were|been)\s+)?{_FOILED}\b"
+    rf"|\d[\d,.]*k?\s+{_ATTACK}\s+(?:probes|attempts)\b"
+)
+# Kalau judulnya juga menyebut kerugian atau pertahanan yang gagal, jangan diredam.
+DEFENDED_VETO_RE = re.compile(
+    r"\b(?:fail\w*|unable|could not|couldn't|cannot|did not|didn't|not|stolen|steals?|stole|lost|loss|losses|loses?"
+    r"|succe\w+|breach\w*|suspend\w*|paus\w+|halt\w*|fr[eo]ez\w*|frozen|compromis\w+)\b"
+)
+# Antrean penarikan: risiko likuiditas nyata walau TVL protokol masih terlihat stabil.
+_EXIT_REQ = r"(?:redemptions?|withdrawals?)"
+_STUCK = r"(?:backlog|queue[sd]?|queuing|delay(?:s|ed)?|exceed(?:s|ed)?|tops?|topped|gated?|limit(?:s|ed)?)"
+LIQUIDITY_NEWS_RE = re.compile(
+    rf"\b{_EXIT_REQ}\b(?:\W+\w+){{0,3}}?\W+{_STUCK}\b|\b{_STUCK}\b(?:\W+\w+){{0,2}}?\W+{_EXIT_REQ}\b"
 )
 
 VENUES: list[dict[str, Any]] = [
@@ -174,7 +196,12 @@ def evaluate_tvl_series(tvls: list[float]) -> dict[str, Any]:
 
 
 def classify_news_headlines(headlines: list[dict[str, Any]], venue_kw: list[str]) -> dict[str, Any]:
-    """Scan recent headlines for venue-linked critical/warning red-flag incidents."""
+    """Scan recent headlines for venue-linked critical/warning red-flag incidents.
+
+    Foiled attacks are kept as INFO and never raise an alarm. Withdrawal queues are WARNING and listed first.
+    """
+    liq_hits: list[dict[str, Any]] = []
+    info_hits: list[dict[str, Any]] = []
     crit_hits: list[dict[str, Any]] = []
     warn_hits: list[dict[str, Any]] = []
     v_kws = [k.lower() for k in venue_kw if k]
@@ -189,15 +216,28 @@ def classify_news_headlines(headlines: list[dict[str, Any]], venue_kw: list[str]
         matched_crit = [k for k in CRITICAL_NEWS_KW if k in low]
         matched_warn = [k for k in WARNING_NEWS_KW if k in low]
         is_retro = any(k in low for k in RETROSPECTIVE_NEWS_KW)
-        if matched_crit and not is_retro:
+        defended = (
+            matched_crit
+            and set(matched_crit) <= {"hack", "exploit"}
+            and DEFENDED_NEWS_RE.search(low)
+            and not DEFENDED_VETO_RE.search(low)
+        )
+        liquidity = LIQUIDITY_NEWS_RE.search(low)
+        if defended and not liquidity:
+            info_hits.append({**item, "severity": "INFO", "matched": matched_crit[:3]})
+        elif matched_crit and not is_retro and not defended:
             crit_hits.append({**item, "severity": "CRITICAL", "matched": matched_crit[:3]})
+        elif liquidity and not is_retro:
+            liq_hits.append({**item, "severity": "WARNING", "matched": [liquidity.group(0)]})
         elif matched_crit or matched_warn:
             warn_hits.append({**item, "severity": "WARNING", "matched": (matched_crit or matched_warn)[:3]})
 
     return {
         "critical_count": len(crit_hits),
-        "warning_count": len(warn_hits),
-        "items": (crit_hits + warn_hits)[:5],
+        "warning_count": len(liq_hits) + len(warn_hits),
+        "liquidity_count": len(liq_hits),
+        "defended_count": len(info_hits),
+        "items": (crit_hits + liq_hits + warn_hits + info_hits)[:5],
     }
 
 
@@ -236,7 +276,10 @@ def evaluate_venue_safety(
             red_flags.append(f"BAD NEWS KRITIS ({news_eval['critical_count']}): {top_t}")
         else:
             warnings.append(f"Headline Kritis (verifikasi): {top_t}")
-    elif news_eval["warning_count"] > 0:
+    if news_eval["liquidity_count"] > 0:
+        liq_t = next((i["title"] for i in news_eval["items"] if LIQUIDITY_NEWS_RE.search(i["title"].lower())), "")
+        warnings.append(f"Antrean penarikan ({news_eval['liquidity_count']}), cek vault lo kena atau nggak: {liq_t[:100]}")
+    elif news_eval["critical_count"] == 0 and news_eval["warning_count"] > 0:
         warnings.append(f"Berita Risiko ({news_eval['warning_count']}): {news_eval['items'][0]['title'][:100]}")
 
     v_apy = vault.get("apy")

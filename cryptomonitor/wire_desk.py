@@ -207,7 +207,9 @@ def venues_view(s: dict) -> list[dict]:
     for v in vs.get("venues") or []:
         tvl = v.get("tvl") or {}
         chg = _n(tvl.get("chg_1d_pct"))
+        util = _n((v.get("vault") or {}).get("utilization_pct"))
         hard = bool(tvl.get("tvl_critical") or tvl.get("tvl_warning") or v.get("hacks")
+                    or (v.get("news") or {}).get("liquidity_count") or (util is not None and util >= 85)
                     or (peg is not None and abs(peg - 1) >= 0.005))
         items = [i for i in (v.get("news") or {}).get("items") or [] if i.get("title")]
         alarm = v.get("severity") in ("CRITICAL", "WARNING")

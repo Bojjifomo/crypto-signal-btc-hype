@@ -75,6 +75,10 @@ def test_headline_only_alarm_needs_healthy_onchain_data():
     assert not one(venue(tvl=dict(chg_1d_pct=-30, tvl_critical=True)))
     assert not one(venue(hacks=[dict(name="x")]))
     assert not one(venue(news=False))
+    queued = venue(severity="WARNING")
+    queued["news"]["liquidity_count"] = 1
+    assert not one(queued)
+    assert not one(venue(vault=dict(utilization_pct=94)))
 
     s = desk(venue_safety=dict(usdc_price=0.9998, venues=[venue()]))
     first = d.build_hub(s, wire(), NOW)["actions"][0]

@@ -146,3 +146,57 @@ def test_tvl_and_usdc_fallbacks_and_retrospective_news():
     assert res["critical_count"] == 0
     assert res["warning_count"] == 2
 
+
+
+def _kamino(titles, **kw):
+    meta = next(v for v in VENUES if v["id"] == "kamino_rockaway")
+    return evaluate_venue_safety(meta, tvl_series=kw.pop("tvl", [869_000_000.0] * 25),
+                                 news_items=[{"title": t} for t in titles], usdc_price=0.9998, **kw)
+
+
+PROBES = [
+    "Kamino co-founder says protocol blocked 49,605 exploit probes in seven days - Crypto Briefing",
+    "Founder of Kamino Responds to 49k Exploit Probes, Calls - Cryptonews.net",
+    "Kamino Reports Blocking 49,605 Exploit Probes in Seven Days - Crypto Economy",
+]
+
+
+def test_blocked_attacks_do_not_raise_an_alarm():
+    v = _kamino(PROBES)
+    assert v["severity"] == "OK" and v["news"]["defended_count"] == 3
+    assert evaluate_alert_triggers({"venue_safety": {"venues": [v]}}) == []
+    # Berita tetap kelihatan, dan sinyal keras tetap menang.
+    assert [i["severity"] for i in v["news"]["items"]] == ["INFO"] * 3
+    assert _kamino(PROBES, tvl=[869e6] * 24 + [600e6])["severity"] == "CRITICAL"
+
+
+def test_real_incidents_stay_critical_despite_defensive_words():
+    for t in (
+        "Kamino blocks withdrawals after exploit",
+        "Kamino blocked user withdrawals amid hack",
+        "Kamino fails to prevent exploit",
+        "Kamino exploit drained $5M before attacker was blocked",
+        "Kamino stops hack but $3M stolen",
+        "Kamino hacked, team blocks second exploit",
+        "Kamino pauses markets, blocked exploit under review",
+        "Kamino exploit probe widens",
+    ):
+        res = classify_news_headlines([{"title": t}], ["kamino"])
+        assert res["critical_count"] == 1, t
+
+
+def test_withdrawal_queue_headlines_raise_a_warning():
+    queue = [
+        "Kamino Commodity Yield Vault Faces Redemption Backlog, Users May Have to Wait Until February Next Year - WEEX",
+        "Kamino recalls $19 million in commodity trading loans after redemptions top USDC buffer - Crypto Briefing",
+        "Kamino Recalls $19 Million in Loans as Redemptions Exceed Buffer - TOKENPOST",
+        "Kamino Vault Queues Redemptions After Demand Exceeds Cash Buffer - TOKENPOST",
+        "Kamino Seeks $19 Million Repayment as Vault Redemptions Queue - TOKENPOST",
+    ]
+    for t in queue:
+        assert classify_news_headlines([{"title": t}], ["kamino"])["liquidity_count"] == 1, t
+    v = _kamino(PROBES + queue)
+    assert v["severity"] == "WARNING" and v["red_flags"] == []
+    assert "Antrean penarikan (5)" in v["warnings"][0] and "Redemption Backlog" in v["warnings"][0]
+    both = _kamino(["Kamino hacked, funds stolen", "Kamino exploited for $9M"] + queue)
+    assert both["severity"] == "CRITICAL" and any("Antrean" in w for w in both["warnings"])
