@@ -185,7 +185,7 @@ def make_handler(state: BriefingState):
             path = parsed.path
             qs = parse_qs(parsed.query)
 
-            if path in ("/wire", "/radar"):
+            if path in ("/", "/index.html", "/wire", "/radar"):
                 from .wire_ui import render_wire_html
                 self._send_html(render_wire_html())
                 return
@@ -195,7 +195,16 @@ def make_handler(state: BriefingState):
             if path == "/api/wire/refresh":
                 self._send_json({"error": "method_not_allowed"}, 405)
                 return
-            if path in ("/", "/index.html", "/briefing"):
+            if path == "/api/wire/services":
+                from .wire_desk import probe_services
+                conn = connect(state.db_path)
+                try:
+                    fault_url = get_settings(conn, state.cfg).get("fault_lp_url") or ""
+                finally:
+                    conn.close()
+                self._send_json({"services": probe_services(fault_url)})
+                return
+            if path in ("/desk", "/briefing"):
                 if not state.has_warm_snapshot() and state._thread and state._thread.is_alive():
                     self._send_html(_WARMUP_HTML)
                     return
@@ -337,6 +346,7 @@ def make_handler(state: BriefingState):
                 finally:
                     conn.close()
                 state.invalidate_memory()
+                wire.nudge()
                 self._send_json(item, status=HTTPStatus.CREATED)
                 return
 
@@ -352,6 +362,7 @@ def make_handler(state: BriefingState):
                 finally:
                     conn.close()
                 state.invalidate_memory()
+                wire.nudge()
                 self._send_json({"ok": True, "settings": _redact_settings(saved)})
                 return
 
@@ -371,6 +382,7 @@ def make_handler(state: BriefingState):
                 finally:
                     conn.close()
                 state.invalidate_memory()
+                wire.nudge()
                 self._send_json({"deleted": deleted})
                 return
             self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)
@@ -403,7 +415,8 @@ def run_server(
     state.start_background()
     display_host = "localhost" if bind_host in ("127.0.0.1", "0.0.0.0") else bind_host
     url = f"http://{display_host}:{bind_port}"
-    print(f"[briefing] Always-On LP & Macro Desk aktif di {url} (bind {bind_host}:{bind_port})", flush=True)
+    print(f"[briefing] The Wire (halaman utama) aktif di {url} (bind {bind_host}:{bind_port})", flush=True)
+    print(f"[briefing] Desk lengkap & Pengaturan: {url}/desk", flush=True)
     print(f"[briefing] 3-Chain LP Pulse Poster (Solana/Elysium/RH): {url}/lp-pulse", flush=True)
     print(f"[briefing] Chart Workstation BTC/HYPE: {url}/dashboard", flush=True)
     print(f"[briefing] JSON API: {url}/api/briefing & {url}/api/lp-pulse", flush=True)

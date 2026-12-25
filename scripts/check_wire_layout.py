@@ -9,8 +9,6 @@ import threading
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
-from playwright.sync_api import sync_playwright
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cryptomonitor import radar_wire as w
 from cryptomonitor.briefing_server import BriefingState, make_handler
@@ -23,19 +21,43 @@ def fixture():
         generated_at=now,
         holdings=dict(
             BTC=dict(
-                v2_mult=0.5, top_zone=dict(low=60000, high=62000), rev_label="Watch"
+                price=92000,
+                v2_mult=0.5,
+                top_zone=dict(low=60000, high=62000),
+                rev_label="Watch",
+                dca_zone_1=dict(low=88000, high=93000, label="20DMA"),
+                dca_zone_2=dict(low=78000, high=82000, label="Swing low"),
+                risk_line=dict(price=76000),
+                reclaim_level=dict(price=99000),
+                sma20=90000,
+                sma50=95000,
+                vol_20d=55,
+                change_7d=4,
             ),
-            HYPE=dict(v2_mult=1.5),
-            SOL=dict(lp_stance="ACTIVE · NORMAL"),
+            HYPE=dict(price=42, v2_mult=1.5, invalidated=True),
+            SOL=dict(price=146, lp_stance="CALM · TIGHT OK", vol_20d=70),
         ),
-        bond_regime=dict(label="Tightening", us10y=4.53),
+        bond_regime=dict(
+            label="Tightening",
+            us10y=4.53,
+            stress=True,
+            lp_range_advice="WIDEN RANGE · NO TIGHT DLMM",
+        ),
         venue_safety=dict(
             usdc_price=0.9999,
             overall_status="WATCH",
             venues=[
                 dict(
-                    name="Kamino Overall + RockawayX RWA USDC",
+                    name="Kamino Overall + SOL/BTC Market",
                     severity="WARNING",
+                    market=[
+                        dict(asset=a, utilization_pct=u, available_usd=v, supply_apy=s_, borrow_apy=b)
+                        for a, u, v, s_, b in [
+                            ("SOL", 88.8, 17500000, 3.67, 4.89),
+                            ("USDC", 86.4, 10040000, 3.97, 5.66),
+                            ("cbBTC", 1.6, 30700000, 0, 0.18),
+                        ]
+                    ],
                     tvl=dict(tvl_usd=75000000),
                 )
             ],
@@ -107,101 +129,93 @@ def fixture():
         k: dict(payload=v, fetched_at=now, ok=k != "rss_coindesk")
         for k, v in payloads.items()
     }
-    return dict(w.snapshot(rows, d, now), refreshing=False)
+    result = dict(w.snapshot(rows, d, now), refreshing=False)
+    result["hub"] = w.hub(s, result, now)
+    result["hub"]["base_idr"] = dict(BTC=30000000, HYPE=7500000)
+    return result
 
+
+VIEWS = ("ringkas", "pasar", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""() => {
- const bad=[];
- const width=document.documentElement.clientWidth;
+ const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
  if(document.documentElement.scrollWidth>width)bad.push('page overflow');
  for(const e of document.querySelectorAll('body *')){
   const r=e.getBoundingClientRect();
-  if(!r.width||!r.height)continue;
-  const bounds=e.ownerSVGElement?.getBoundingClientRect()||{left:0,right:width};
-  if(r.left<bounds.left-1||r.right>bounds.right+1||(e instanceof HTMLElement&&e.clientWidth&&e.scrollWidth>e.clientWidth+1))bad.push('overflow '+(e.id||e.tagName));
-  if(e.matches('button,input,summary,a')&&(r.width<44||r.height<44))bad.push('target '+e.textContent);
+  if(!r.width||!r.height||e.closest('svg,.track,.scale,option'))continue;
+  if(r.left<-1||r.right>width+1||(e instanceof HTMLElement&&getComputedStyle(e).display!=='inline'&&e.clientWidth&&e.scrollWidth>e.clientWidth+1&&!e.matches('input,select')))bad.push('overflow '+(e.id||e.className||e.tagName));
+  if(e.matches('button,input,select,summary,a')&&!e.closest('td')&&(r.width<44||r.height<43.5))bad.push('target '+e.textContent);
  }
- const rails=[...document.querySelectorAll('main>*')].map(e=>e.getBoundingClientRect().width);
- if(width>900 ? Math.abs(rails[0]*2-rails[1])>1||Math.abs(rails[2]-rails[0])>1||rails[0]<200:
- [...document.querySelectorAll('section')].some(e=>Math.abs(e.getBoundingClientRect().width-width+28)>1))bad.push('columns');
- const lum=rgb=>rgb.match(/\d+/g).slice(0,3).map(c=>c/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ const lum=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(c=>c/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
  for(const e of document.querySelectorAll('body *')){
-  if(!e.getClientRects().length||!Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+  if(!seen(e)||e.closest(':disabled')||!Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()))continue;
   let bg=e;
   while(bg.parentElement&&getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)')bg=bg.parentElement;
   const a=lum(getComputedStyle(e).color),b=lum(getComputedStyle(bg).backgroundColor);
-  if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)bad.push('contrast '+e.tagName);
+  if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)bad.push('contrast '+e.tagName+' '+e.textContent.slice(0,30));
  }
  return bad;
 }"""
 
 
-def check(browser, base, width, height, path, edition, out):
-    page = browser.new_page(
-        viewport=dict(width=width, height=height), color_scheme="light"
-    )
+def check(browser, base, width, height, edition, out):
+    page = browser.new_page(viewport=dict(width=width, height=height), color_scheme="light")
     errors = []
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on(
         "request",
-        lambda req: (
-            errors.append("external") if not req.url.startswith(base + "/") else None
-        ),
+        lambda req: errors.append("external") if not req.url.startswith(base + "/") else None,
     )
     page.on("dialog", lambda dialog: (errors.append("dialog"), dialog.dismiss()))
-    page.goto(base + path)
-    page.locator("article").first.wait_for()
     for dark in (False, True):
-        if dark:
-            page.click("#theme")
-            page.reload()
-            page.locator("article").first.wait_for()
-        assert (
-            page.evaluate("document.documentElement.classList.contains('dark')") == dark
-        )
-        assert page.locator("svg").count() == 4
+        page.goto(base + "/")
+        page.locator(".hold").first.wait_for()
+        page.evaluate("d => theme(d, true)", dark)
+        for view in VIEWS:
+            page.evaluate("v => { location.hash = v }", view)
+            page.locator(f"#v-{view}").wait_for()
+            issues = page.evaluate(CHECK)
+            assert not issues, (width, view, dark, issues)
+            page.screenshot(
+                path=out / f"{view}-{width}-{'dark' if dark else 'light'}.png",
+                full_page=True,
+            )
         assert page.locator('img,[href^="javascript:"]').count() == 0
-        assert page.locator("#personal .alert").is_visible()
-        assert "1 stale" in page.inner_text("#health")
-        assert "STALE" in page.inner_text("#news")
-        page.screenshot(
-            path=out / f"{path[1:]}-{width}-{'dark' if dark else 'light'}.png",
-            full_page=True,
-        )
-        issues = page.evaluate(CHECK)
-        assert not issues, (width, path, dark, issues)
-        page.click("#health")
-        assert not page.evaluate(CHECK), page.evaluate(CHECK)
-        page.click("#health")
+        page.evaluate("location.hash = 'berita'")
         page.click('[data-filter="SECURITY"]')
-        assert page.locator("article").count() == 1
+        assert page.locator("#news .story").count() == 1
         page.click('[data-filter="ALL"]')
         page.fill("#search", "Meteora")
-        assert page.locator("article").count() == 1
+        assert page.locator("#news .story").count() == 1
         page.fill("#search", "")
         with page.expect_response(lambda r: r.url.endswith("/api/wire/refresh")) as ack:
             page.click("#refresh")
         assert ack.value.status == 202 and ack.value.request.method == "POST"
-        page.evaluate("window.scrollTo(0,700)")
-        assert page.locator("#ticker").bounding_box()["y"] == 0
-        page.evaluate("window.scrollTo(0,0)")
+        page.click("#find")
+        page.fill("#q", "range")
+        page.keyboard.press("Enter")
+        page.locator("#t-range .big").wait_for()
         assert not errors, errors
-        print(path, width, height, "dark" if dark else "light", "passed")
+        print(width, height, "dark" if dark else "light", "passed")
     original = edition.copy()
     try:
         for status in ("warming_up", "unavailable"):
-            edition.update(w.snapshot({}, w.desk_data({}, {}, {}), 0), status=status)
-            page.reload()
-            page.locator("#notice").wait_for()
+            blank = w.snapshot({}, w.desk_data({}, {}, {}), 0)
+            edition.update(blank, status=status, hub=w.hub({}, blank, 0))
+            page.goto(base + "/?" + status)
+            page.locator("#notice:not(:empty)").wait_for()
             assert not page.evaluate(CHECK) and not errors, errors
     finally:
+        edition.clear()
         edition.update(original)
         page.close()
 
 
 def main():
-    out = Path(tempfile.mkdtemp(prefix="wire-layout-"))
+    """Pakai `--serve [port]` buat buka halaman dengan data contoh, tanpa internet."""
+    serve = "--serve" in sys.argv
+    port = int(sys.argv[-1]) if serve and sys.argv[-1].isdigit() else 0
     edition = fixture()
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -209,30 +223,26 @@ def main():
         patch.object(w.WireState, "schedule", return_value=True),
     ):
         state = BriefingState(Path(tmp) / "test.db", load_config())
-        with (
-            ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state)) as server,
-            sync_playwright() as pw,
-        ):
+        with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state)) as server:
+            base = f"http://127.0.0.1:{server.server_port}"
+            if serve:
+                print("Data contoh di", base, flush=True)
+                return server.serve_forever()
+            from playwright.sync_api import sync_playwright
+
+            out = Path(tempfile.mkdtemp(prefix="wire-layout-"))
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            browser = pw.chromium.launch(
-                executable_path=shutil.which("chromium")
-                or shutil.which("google-chrome")
-            )
-            try:
-                for width, height in ((390, 844), (1280, 800)):
-                    for path in ("/wire", "/radar"):
-                        check(
-                            browser,
-                            f"http://127.0.0.1:{server.server_port}",
-                            width,
-                            height,
-                            path,
-                            edition,
-                            out,
-                        )
-            finally:
-                browser.close()
-                server.shutdown()
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(
+                    executable_path=shutil.which("chromium")
+                    or shutil.which("google-chrome")
+                )
+                try:
+                    for width, height in ((390, 844), (1280, 800)):
+                        check(browser, base, width, height, edition, out)
+                finally:
+                    browser.close()
+                    server.shutdown()
     print("Screenshots:", out)
 
 

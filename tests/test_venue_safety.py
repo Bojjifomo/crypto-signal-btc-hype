@@ -146,3 +146,93 @@ def test_tvl_and_usdc_fallbacks_and_retrospective_news():
     assert res["critical_count"] == 0
     assert res["warning_count"] == 2
 
+
+
+def _kamino(titles, **kw):
+    meta = next(v for v in VENUES if v["id"] == "kamino_rockaway")
+    return evaluate_venue_safety(meta, tvl_series=kw.pop("tvl", [869_000_000.0] * 25),
+                                 news_items=[{"title": t} for t in titles], usdc_price=0.9998, **kw)
+
+
+PROBES = [
+    "Kamino co-founder says protocol blocked 49,605 exploit probes in seven days - Crypto Briefing",
+    "Founder of Kamino Responds to 49k Exploit Probes, Calls - Cryptonews.net",
+    "Kamino Reports Blocking 49,605 Exploit Probes in Seven Days - Crypto Economy",
+]
+
+
+def test_blocked_attacks_do_not_raise_an_alarm():
+    v = _kamino(PROBES)
+    assert v["severity"] == "OK" and v["news"]["defended_count"] == 3
+    assert evaluate_alert_triggers({"venue_safety": {"venues": [v]}}) == []
+    # Berita tetap kelihatan, dan sinyal keras tetap menang.
+    assert [i["severity"] for i in v["news"]["items"]] == ["INFO"] * 3
+    assert _kamino(PROBES, tvl=[869e6] * 24 + [600e6])["severity"] == "CRITICAL"
+
+
+def test_real_incidents_stay_critical_despite_defensive_words():
+    for t in (
+        "Kamino blocks withdrawals after exploit",
+        "Kamino blocked user withdrawals amid hack",
+        "Kamino fails to prevent exploit",
+        "Kamino exploit drained $5M before attacker was blocked",
+        "Kamino stops hack but $3M stolen",
+        "Kamino hacked, team blocks second exploit",
+        "Kamino pauses markets, blocked exploit under review",
+        "Kamino exploit probe widens",
+    ):
+        res = classify_news_headlines([{"title": t}], ["kamino"])
+        assert res["critical_count"] == 1, t
+
+
+def test_withdrawal_queue_headlines_raise_a_warning():
+    queue = [
+        "Kamino Commodity Yield Vault Faces Redemption Backlog, Users May Have to Wait Until February Next Year - WEEX",
+        "Kamino recalls $19 million in commodity trading loans after redemptions top USDC buffer - Crypto Briefing",
+        "Kamino Recalls $19 Million in Loans as Redemptions Exceed Buffer - TOKENPOST",
+        "Kamino Vault Queues Redemptions After Demand Exceeds Cash Buffer - TOKENPOST",
+        "Kamino Seeks $19 Million Repayment as Vault Redemptions Queue - TOKENPOST",
+    ]
+    for t in queue:
+        assert classify_news_headlines([{"title": t}], ["kamino"])["liquidity_count"] == 1, t
+    v = _kamino(PROBES + queue)
+    assert v["severity"] == "WARNING" and v["red_flags"] == []
+    assert "Antrean penarikan (5)" in v["warnings"][0] and "Redemption Backlog" in v["warnings"][0]
+    both = _kamino(["Kamino hacked, funds stolen", "Kamino exploited for $9M"] + queue)
+    assert both["severity"] == "CRITICAL" and any("Antrean" in w for w in both["warnings"])
+
+
+def test_kamino_market_reserves_and_thresholds():
+    import json
+
+    from cryptomonitor import wire_desk
+    from cryptomonitor.venue_safety import _fetch_kamino_market, _match_vault
+
+    meta = next(v for v in VENUES if v["id"] == "kamino_rockaway")
+
+    def row(asset, supply, borrow, b_apy="0.0566"):
+        return {"liquidityToken": asset, "totalSupplyUsd": str(supply), "totalBorrowUsd": str(borrow),
+                "supplyApy": "0.0397", "borrowApy": b_apy}
+
+    def fetch(rows):
+        with patch("cryptomonitor.venue_safety._fetch_bytes", return_value=json.dumps(rows).encode()):
+            return _fetch_kamino_market(meta)
+
+    got = fetch([row("USDC", 73.6e6, 63.6e6), row("USDC", 10, 10), row("SOL", 157e6, 139e6), row("JUP", 1, 1)])
+    assert [r["asset"] for r in got] == ["SOL", "USDC"]
+    assert got[1]["utilization_pct"] == 86.41 and got[1]["available_usd"] == 10e6 and got[1]["borrow_apy"] == 5.66
+    assert fetch({"error": "x"}) == [] and fetch([{"liquidityToken": "USDC"}]) == []
+    assert _fetch_kamino_market(next(v for v in VENUES if v["id"] == "bybit")) == []
+
+    # Utilisasi 86-95% itu normal di market ini.
+    for used in (86.4e6, 95e6):
+        assert _kamino([], market=fetch([row("USDC", 100e6, used)]))["severity"] == "OK"
+    tight = _kamino([], market=fetch([row("USDC", 100e6, 98e6, "0.34")]))
+    assert tight["severity"] == "WARNING" and len(tight["warnings"]) == 2 and "$2.0M" in tight["warnings"][0]
+    tight["news"]["items"] = [{"title": "x"}]
+    view = wire_desk.venues_view({"venue_safety": {"usdc_price": 0.9998, "venues": [tight]}})[0]
+    assert not view["headline_only"] and view["market"][0]["asset"] == "USDC"
+
+    pools = [{"project": "kamino-lend", "symbol": "USDC", "poolMeta": m, "tvlUsd": t, "apy": 1}
+             for m, t in (("RockawayX RWA USDC", 17e6), ("SOL/BTC Market", 10e6))]
+    assert _match_vault(pools, meta)["pool_meta"] == "SOL/BTC Market"
