@@ -64,10 +64,12 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8800)
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
-- **Halaman utama = The Wire (`/`):** Ringkas (sikap makro, tindakan, zona, analisa), Pasar, LP, Berita, Tools
-  (tranche DCA, uji range LP, ukuran posisi, stress test), Sistem (kualitas data dan status aplikasi lain).
-  Tekan `/` buat cari perintah, `1` sampai `6` buat pindah bagian. Desk lama dan Pengaturan ada di `/desk`.
-  Skor makro di Ringkas cuma rangkuman arah, belum di-backtest, dan nggak mengubah aturan DCA v2.
+- **Halaman utama = The Wire (`/`):** desk dan Wire jadi satu halaman, dibagi per tab: Hari Ini (tindakan, playbook,
+  neraca makro, posisi, analisa), Aset, IHSG, Makro & ETF, LP, Berita, Tools (stress test, tranche DCA, uji range LP,
+  ukuran posisi), Sistem (kualitas data dan status aplikasi lain). Mode **Full Desk** nampilin semuanya dalam satu scroll,
+  **Week Card** versi ringkas. `/wire` dan `/desk` membuka halaman yang sama.
+  Tekan `/` buat cari perintah, `1` sampai `8` buat pindah tab. Pengaturan ada di tombol ⚙.
+  Skor makro cuma rangkuman arah, belum di-backtest, dan nggak mengubah aturan DCA v2.
   Lihat dengan data contoh: `python3 scripts/check_wire_layout.py --serve 8811`.
 - **Widget iPhone (Scriptable):** `ios/LP Desk Vital.js` (Morning Card + Catalyst & Signal + IHSG Watch) dan
   `ios/AGY Office.js` (status agent), feed `/api/widget/desk` & `/api/widget/agy`. Panduan: [`ios/README.md`](ios/README.md).

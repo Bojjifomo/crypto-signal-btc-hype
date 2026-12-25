@@ -137,15 +137,6 @@ class BriefingState:
                 print(f"[briefing] background 6h refresh error: {exc}", file=sys.stderr, flush=True)
 
 
-_WARMUP_HTML = """<!doctype html><html lang="id"><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="3"><title>Memuat Briefing Desk…</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#EAE4DA;color:#181715;font-family:-apple-system,sans-serif;}
-.box{background:#fff;border:1px solid #E5DFD3;border-top:4px solid #169869;border-radius:16px;padding:28px 32px;max-width:440px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,0.06);}
-h2{margin:0 0 8px;font-size:18px;}p{margin:0;color:#524E47;font-size:13.5px;line-height:1.5;}</style></head>
-<body><div class="box"><h2>Memuat Data Live Perdana…</h2>
-<p>Menarik data BTC · HYPE · SOL · NVDA · IHSG · Forex Factory · BTC ETF · 3-Chain LP.<br>Halaman otomatis terbuka dalam beberapa detik.</p></div></body></html>"""
-
-
 def make_handler(state: BriefingState):
     from .radar_wire import WireState, same_origin
     wire = WireState(state)
@@ -185,9 +176,10 @@ def make_handler(state: BriefingState):
             path = parsed.path
             qs = parse_qs(parsed.query)
 
-            if path in ("/", "/index.html", "/wire", "/radar"):
-                from .wire_ui import render_wire_html
-                self._send_html(render_wire_html())
+            if path in ("/", "/index.html", "/wire", "/radar", "/desk", "/briefing"):
+                # Halaman langsung tampil. Selama snapshot belum ada, browser yang menunggu lewat /api/briefing.
+                snap = state.get_snapshot() if state.has_warm_snapshot() else None
+                self._send_html(render_briefing_html(snap, static_mode=False))
                 return
             if path == "/api/wire":
                 self._send_json(wire.get())
@@ -204,14 +196,6 @@ def make_handler(state: BriefingState):
                     conn.close()
                 self._send_json({"services": probe_services(fault_url)})
                 return
-            if path in ("/desk", "/briefing"):
-                if not state.has_warm_snapshot() and state._thread and state._thread.is_alive():
-                    self._send_html(_WARMUP_HTML)
-                    return
-                snap = state.get_snapshot()
-                self._send_html(render_briefing_html(snap, static_mode=False))
-                return
-
             if path in ("/lp-pulse", "/lp-pulse/"):
                 win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
                 pulse = state.get_lp_pulse(window_hours=win_h, force_sync=False)
@@ -416,7 +400,6 @@ def run_server(
     display_host = "localhost" if bind_host in ("127.0.0.1", "0.0.0.0") else bind_host
     url = f"http://{display_host}:{bind_port}"
     print(f"[briefing] The Wire (halaman utama) aktif di {url} (bind {bind_host}:{bind_port})", flush=True)
-    print(f"[briefing] Desk lengkap & Pengaturan: {url}/desk", flush=True)
     print(f"[briefing] 3-Chain LP Pulse Poster (Solana/Elysium/RH): {url}/lp-pulse", flush=True)
     print(f"[briefing] Chart Workstation BTC/HYPE: {url}/dashboard", flush=True)
     print(f"[briefing] JSON API: {url}/api/briefing & {url}/api/lp-pulse", flush=True)

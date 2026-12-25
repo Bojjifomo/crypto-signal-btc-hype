@@ -40,6 +40,7 @@ YAHOO = dict(
     oil="CL=F",
     ihsg="^JKSE",
     usdidr="USDIDR=X",
+    nvda="NVDA",
 )
 SOURCES = {
     "cg_markets": (
@@ -86,7 +87,7 @@ SOURCES = {
             300,
             "https://query1.finance.yahoo.com/v8/finance/chart/"
             + quote(v)
-            + "?range=5d&interval=1d",
+            + "?range=6mo&interval=1d",
         )
         for k, v in YAHOO.items()
     },
@@ -548,6 +549,11 @@ def normalize(k, x, now):
         d = x["chart"]["result"][0]
         meta = d["meta"]
         closes = [v for v in d["indicators"]["quote"][0]["close"] if v is not None]
+        history = [
+            dict(ts=ts, value=c)
+            for ts, c in zip(d.get("timestamp") or [], d["indicators"]["quote"][0]["close"])
+            if c is not None
+        ]
         v = float(meta["regularMarketPrice"])
         return dict(
             value=v,
@@ -555,6 +561,7 @@ def normalize(k, x, now):
                 v, closes[-2] if len(closes) > 1 else num(meta.get("previousClose"))
             ),
             as_of=meta.get("regularMarketTime"),
+            history=history[-90:],
         )
 
 
@@ -902,6 +909,11 @@ def snapshot(rows, desk, now):
         health=health,
         tape=tape,
         macro=macro,
+        charts={
+            s.upper(): r["history"]
+            for s in YAHOO
+            if (r := data.get("yahoo_" + s)) and r.get("history")
+        },
         desk=desk,
         news=news,
         brief=morning(tape, desk),

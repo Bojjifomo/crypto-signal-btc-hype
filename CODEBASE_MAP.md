@@ -30,8 +30,8 @@
 | `cryptomonitor/briefing_data.py` | 2353 | Engine data live & analitik untuk Always-On Briefing & 3-Chain LP Desk. | `init_briefing_db`, `get_settings`, `save_settings`, `list_catalysts`, `add_catalyst`, `delete_catalyst`, `week_range_label`, `next_moon_events` |
 | `cryptomonitor/briefing_ihsg.py` | 633 | IHSG (IDX Composite) Exit & Re-Entry Watch Desk — 0 API key, stdlib only. | `fetch_usdidr_tv`, `classify_foreign_flow_news`, `next_msci_review_window`, `evaluate_ihsg_reentry`, `fetch_ihsg_desk` |
 | `cryptomonitor/briefing_macro.py` | 288 | Macro Scenario Playbook (Forex Factory -> Dampak ke Crypto) & Live News Sentiment Engine. | `macro_crypto_scenario`, `score_headline_sentiment`, `fetch_asset_news` |
-| `cryptomonitor/briefing_server.py` | 383 | Always-on local HTTP server (stdlib only) untuk Briefing & 3-Chain LP Desk di Mac mini. | `BriefingState`, `make_handler`, `write_static_briefing`, `run_server` |
-| `cryptomonitor/briefing_ui.py` | 1738 | V3 Editorial HTML/CSS/JS UI — Always-On Holdings (BTC/HYPE/SOL/NVDA), Macro Scenarios, In-Depth ETF & 3-Chain  | `render_briefing_html` |
+| `cryptomonitor/briefing_server.py` | 420 | Always-on local HTTP server (stdlib only) untuk Briefing & 3-Chain LP Desk di Mac mini. | `BriefingState`, `make_handler`, `write_static_briefing`, `run_server` |
+| `cryptomonitor/briefing_ui.py` | 1868 | Halaman utama `/`: desk editorial per tab (Holdings, IHSG, Makro, ETF, LP, stress test) dengan bagian The Wire tertanam. | `render_briefing_html` |
 | `cryptomonitor/cycle.py` | 432 | Lapisan siklus: kapan pasar "panas" (mulai jual bertahap) dan kapan "murah". | `CyclePoint`, `Heat`, `Value`, `rolling_mean`, `trailing_percentile`, `build_cycle`, `blowoff`, `sell_fraction_for` |
 | `cryptomonitor/cycle_backtest.py` | 328 | Backtest lapisan siklus: event study sinyal jual/value + simulasi tangga jual. | `sell_predicates`, `value_predicates`, `primary_horizon`, `event_rows`, `simulate_ladder`, `sell_episodes`, `analyze_cycle` |
 | `cryptomonitor/cycle_report.py` | 489 | Bagian laporan buat lapisan siklus: zona hari ini, peta harga, bukti backtest. | `heat_max`, `summary_lines`, `live_lines`, `rules_lines`, `asset_lines` |
@@ -49,9 +49,9 @@
 | `cryptomonitor/reversal_report.py` | 296 | Bagian laporan & ringkasan terminal buat lapisan reversal dan peta zona beli terbaik. | `live_lines`, `rules_lines`, `backtest_lines`, `console_zones` |
 | `cryptomonitor/signals.py` | 220 | Skor beli. | `Feature`, `Score`, `funding_window`, `etf_window`, `build_features`, `etf_capitulation`, `is_invalidated`, `multiplier_for` |
 | `cryptomonitor/widget_feed.py` | 307 | Slim JSON feeds for the iPhone widgets: LP Desk Vital (`/api/widget/desk`) & AGY Office bridge (`/api/widget/agy`). | `build_desk_widget`, `agy_widget_path`, `read_agy_widget` |
-| `cryptomonitor/radar_wire.py` | 1142 | Feed publik The Wire: fetch, cache `radar.db`, snapshot `/api/wire`. | `WireState`, `snapshot`, `desk_data`, `hub` |
+| `cryptomonitor/radar_wire.py` | 1154 | Feed publik The Wire: fetch, cache `radar.db`, snapshot `/api/wire`. | `WireState`, `snapshot`, `desk_data`, `hub` |
 | `cryptomonitor/wire_desk.py` | 566 | Analisa & harness The Wire: pendorong makro, tindakan, bacaan silang, cek kualitas data, probe layanan. | `build_hub`, `drivers`, `actions`, `cross_reads`, `checks`, `probe_services` |
-| `cryptomonitor/wire_ui.py` | 776 | Halaman utama `/` (The Wire): 6 bagian, 4 kalkulator, palet perintah. Desk lama di `/desk`. | `render_wire_html` |
+| `cryptomonitor/wire_ui.py` | 687 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
 | `cryptomonitor/terminal_bridge.py` | 693 | Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas. | `discover_paths`, `read_all_terminals` |
 
 ## `deploy`
@@ -75,7 +75,7 @@
 | `tests/test_reversal.py` | 266 | Tes lapisan reversal & zona beli (v4). Nggak nyentuh jaringan. | `test_reversal_rules_locked`, `test_indicators_have_no_lookahead`, `test_btc_reversal_score_and_phases`, `test_exhaustion_is_gated_by_drawdown_core`, `test_hype_reversal_score_uses_mayer_and_pe`, `test_entry_zones_and_dca_plan_hype_invalidation`, `test_volume_support_nodes_finds_heavy_shelf`, `test_analyze_reversal_computes_mae_mfe_and_bounce` |
 | `tests/test_signals.py` | 330 | Tes logika sinyal. Nggak ada jaringan. | `test_rules_locked`, `test_v2_drawdown_is_the_core_and_sma_is_ignored`, `test_fear_alone_adds_nothing`, `test_funding_only_confirms_a_drawdown`, `test_etf_combo_band_and_capitulation`, `test_v1_needs_all_three_and_v2_does_not_use_sma`, `test_hype_invalidation_zeros_tranche_only_below_60`, `test_etf_lag_ignores_same_day_print` |
 | `tests/test_radar_wire.py` | 485 | Kontrak feed & route The Wire. | – |
-| `tests/test_wire_desk.py` | 186 | Analisa, harness, dan route halaman utama. | – |
+| `tests/test_wire_desk.py` | 211 | Analisa, harness, dan route halaman utama. | – |
 | `tests/fixtures/farside_snippet.html` | 18 | – | – |
 
 ## `ios`

@@ -281,14 +281,14 @@ def evaluate_venue_safety(
         )
 
     if news_eval["critical_count"] > 0:
-        top_t = news_eval["items"][0]["title"][:110]
+        top_t = news_eval["items"][0]["title"]
         if tvl_eval["tvl_warning"] or tvl_eval["tvl_critical"] or news_eval["critical_count"] >= 2:
             red_flags.append(f"BAD NEWS KRITIS ({news_eval['critical_count']}): {top_t}")
         else:
             warnings.append(f"Headline Kritis (verifikasi): {top_t}")
     if news_eval["liquidity_count"] > 0:
         liq_t = next((i["title"] for i in news_eval["items"] if LIQUIDITY_NEWS_RE.search(i["title"].lower())), "")
-        warnings.append(f"Antrean penarikan ({news_eval['liquidity_count']}), cek vault lo kena atau nggak: {liq_t[:100]}")
+        warnings.append(f"Antrean penarikan ({news_eval['liquidity_count']}), cek vault lo kena atau nggak: {liq_t}")
     elif news_eval["critical_count"] == 0 and news_eval["warning_count"] > 0:
         warnings.append(f"Berita Risiko ({news_eval['warning_count']}): {news_eval['items'][0]['title'][:100]}")
 
