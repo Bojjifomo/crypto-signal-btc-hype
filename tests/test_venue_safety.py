@@ -200,3 +200,39 @@ def test_withdrawal_queue_headlines_raise_a_warning():
     assert "Antrean penarikan (5)" in v["warnings"][0] and "Redemption Backlog" in v["warnings"][0]
     both = _kamino(["Kamino hacked, funds stolen", "Kamino exploited for $9M"] + queue)
     assert both["severity"] == "CRITICAL" and any("Antrean" in w for w in both["warnings"])
+
+
+def test_kamino_market_reserves_and_thresholds():
+    import json
+
+    from cryptomonitor import wire_desk
+    from cryptomonitor.venue_safety import _fetch_kamino_market, _match_vault
+
+    meta = next(v for v in VENUES if v["id"] == "kamino_rockaway")
+
+    def row(asset, supply, borrow, b_apy="0.0566"):
+        return {"liquidityToken": asset, "totalSupplyUsd": str(supply), "totalBorrowUsd": str(borrow),
+                "supplyApy": "0.0397", "borrowApy": b_apy}
+
+    def fetch(rows):
+        with patch("cryptomonitor.venue_safety._fetch_bytes", return_value=json.dumps(rows).encode()):
+            return _fetch_kamino_market(meta)
+
+    got = fetch([row("USDC", 73.6e6, 63.6e6), row("USDC", 10, 10), row("SOL", 157e6, 139e6), row("JUP", 1, 1)])
+    assert [r["asset"] for r in got] == ["SOL", "USDC"]
+    assert got[1]["utilization_pct"] == 86.41 and got[1]["available_usd"] == 10e6 and got[1]["borrow_apy"] == 5.66
+    assert fetch({"error": "x"}) == [] and fetch([{"liquidityToken": "USDC"}]) == []
+    assert _fetch_kamino_market(next(v for v in VENUES if v["id"] == "bybit")) == []
+
+    # Utilisasi 86-95% itu normal di market ini.
+    for used in (86.4e6, 95e6):
+        assert _kamino([], market=fetch([row("USDC", 100e6, used)]))["severity"] == "OK"
+    tight = _kamino([], market=fetch([row("USDC", 100e6, 98e6, "0.34")]))
+    assert tight["severity"] == "WARNING" and len(tight["warnings"]) == 2 and "$2.0M" in tight["warnings"][0]
+    tight["news"]["items"] = [{"title": "x"}]
+    view = wire_desk.venues_view({"venue_safety": {"usdc_price": 0.9998, "venues": [tight]}})[0]
+    assert not view["headline_only"] and view["market"][0]["asset"] == "USDC"
+
+    pools = [{"project": "kamino-lend", "symbol": "USDC", "poolMeta": m, "tvlUsd": t, "apy": 1}
+             for m, t in (("RockawayX RWA USDC", 17e6), ("SOL/BTC Market", 10e6))]
+    assert _match_vault(pools, meta)["pool_meta"] == "SOL/BTC Market"

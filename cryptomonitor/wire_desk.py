@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlsplit
 
+from cryptomonitor.venue_safety import MARKET_BORROW_APY_WARN, MARKET_UTIL_WARN
+
 SEVERITY = {"critical": 0, "warning": 1, "info": 2}
 
 # (id, nama, port, fungsi). Port mac-terminal ikut env yang sama dengan repo-nya.
@@ -210,6 +212,8 @@ def venues_view(s: dict) -> list[dict]:
         util = _n((v.get("vault") or {}).get("utilization_pct"))
         hard = bool(tvl.get("tvl_critical") or tvl.get("tvl_warning") or v.get("hacks")
                     or (v.get("news") or {}).get("liquidity_count") or (util is not None and util >= 85)
+                    or any(r["utilization_pct"] >= MARKET_UTIL_WARN or r["borrow_apy"] >= MARKET_BORROW_APY_WARN
+                           for r in v.get("market") or [])
                     or (peg is not None and abs(peg - 1) >= 0.005))
         items = [i for i in (v.get("news") or {}).get("items") or [] if i.get("title")]
         alarm = v.get("severity") in ("CRITICAL", "WARNING")
@@ -222,6 +226,7 @@ def venues_view(s: dict) -> list[dict]:
             apy=_n((v.get("vault") or {}).get("apy")),
             flags=((v.get("red_flags") or []) + (v.get("warnings") or []))[:3],
             news=[dict(title=i["title"], url=i.get("link") or i.get("url")) for i in items[:3]],
+            market=v.get("market") or [],
             guide=(v.get("red_flag_guide") or [])[:6],
         ))
     return out

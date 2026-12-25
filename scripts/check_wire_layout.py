@@ -48,8 +48,16 @@ def fixture():
             overall_status="WATCH",
             venues=[
                 dict(
-                    name="Kamino Overall + RockawayX RWA USDC",
+                    name="Kamino Overall + SOL/BTC Market",
                     severity="WARNING",
+                    market=[
+                        dict(asset=a, utilization_pct=u, available_usd=v, supply_apy=s_, borrow_apy=b)
+                        for a, u, v, s_, b in [
+                            ("SOL", 88.8, 17500000, 3.67, 4.89),
+                            ("USDC", 86.4, 10040000, 3.97, 5.66),
+                            ("cbBTC", 1.6, 30700000, 0, 0.18),
+                        ]
+                    ],
                     tvl=dict(tvl_usd=75000000),
                 )
             ],

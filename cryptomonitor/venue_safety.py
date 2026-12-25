@@ -2,7 +2,7 @@
 
 Monitors user's stablecoin & custody venues:
 1. HyperLend / Hyperliquid Earn USDC
-2. Kamino Overall + RockawayX RWA USDC Vault
+2. Kamino Overall + SOL/BTC Market (lend/borrow reserves)
 3. Bybit (CEX Custody)
 Plus cross-venue USDC Peg Health.
 
@@ -88,18 +88,21 @@ VENUES: list[dict[str, Any]] = [
     },
     {
         "id": "kamino_rockaway",
-        "name": "Kamino Overall + RockawayX RWA USDC",
-        "kind": "DeFi Lending + RWA Vault",
+        "name": "Kamino Overall + SOL/BTC Market",
+        "kind": "DeFi Lending",
         "asset": "USDC",
-        "llama_slugs": ["kamino-lend", "kamino-liquidity", "kamino"],
+        "llama_slugs": ["kamino-lend", "kamino"],
         "yield_projects": ["kamino-lend", "kamino-liquidity", "kamino"],
-        "yield_kw": ["usdc", "rockaway", "rwa"],
+        "yield_kw": ["usdc", "sol/btc market"],
+        "vault_prefer": ["sol/btc market"],
+        "kamino_market": "7u3HeHxYDLhnCoErrtycNokbQYbWGzLs6JSDqGAv5PfF",
+        "market_assets": ["SOL", "USDC", "cbBTC"],
         "hack_kw": ["kamino", "rockaway"],
         "news_query": "(Kamino OR RockawayX) (hack OR exploit OR \"bad debt\" OR default OR freeze OR redemption OR outflow)",
         "red_flag_guide": [
             "TVL Kamino overall turun mendadak (1H <= -8% atau Z-score <= -2.2)",
-            "Risiko off-chain RWA: keterlambatan redemption / default kurator RockawayX",
-            "Lonjakan APY USDC > 35% (tanda likuiditas vault tersedot habis)",
+            "Utilisasi SOL/USDC di SOL/BTC Market >= 97% (susah tarik instan)",
+            "Bunga pinjam SOL/USDC >= 15% (posisi borrow mendadak mahal)",
             "Bad debt dari volatilitas kolateral Solana atau oracle stale",
         ],
     },
@@ -121,6 +124,12 @@ VENUES: list[dict[str, Any]] = [
         ],
     },
 ]
+
+
+# Batas khusus SOL/BTC Market, dari data per jam 25 Sep - 25 Des 2026: utilisasi USDC median 90%, p95 95,7%,
+# p99 98,8%; bunga pinjam USDC p95 12%, p99 34%. Batas umum 85/92% bakal bunyi hampir tiap hari di sini.
+MARKET_UTIL_WARN = 97.0
+MARKET_BORROW_APY_WARN = 15.0
 
 
 def _fetch_bytes(url: str, timeout: float = 8.0) -> bytes:
@@ -249,6 +258,7 @@ def evaluate_venue_safety(
     recent_hacks: list[dict[str, Any]] | None = None,
     news_items: list[dict[str, Any]] | None = None,
     usdc_price: float | None = None,
+    market: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Combine TVL anomaly, vault crunch, hacks, bad news, and USDC peg into a clear action verdict."""
     tvl_eval = evaluate_tvl_series(tvl_series or [])
@@ -291,6 +301,14 @@ def evaluate_venue_safety(
     if v_apy is not None and float(v_apy) >= 35.0:
         warnings.append(f"APY USDC spike abnormal ({float(v_apy):.1f}%) — cek likuiditas penarikan")
 
+    for r in market or []:
+        if r["utilization_pct"] >= MARKET_UTIL_WARN:
+            warnings.append(
+                f"{r['asset']} kepakai {r['utilization_pct']:.1f}%, sisa likuiditas ${r['available_usd'] / 1e6:,.1f}M: tarik dana bisa ketahan"
+            )
+        if r["borrow_apy"] >= MARKET_BORROW_APY_WARN:
+            warnings.append(f"Bunga pinjam {r['asset']} naik ke {r['borrow_apy']:.1f}%")
+
     if usdc_price is not None and usdc_price < 0.990:
         red_flags.append(f"USDC DEPEG KRITIS: ${usdc_price:.4f}")
     elif usdc_price is not None and usdc_price < 0.995:
@@ -323,6 +341,7 @@ def evaluate_venue_safety(
         "action": action,
         "tvl": tvl_eval,
         "vault": vault,
+        "market": list(market or []),
         "hacks": hacks,
         "news": news_eval,
         "red_flags": red_flags,
@@ -472,6 +491,39 @@ def _fetch_yield_vaults(timeout: float = 10.0) -> list[dict[str, Any]]:
         return []
 
 
+def _fetch_kamino_market(meta: dict[str, Any], timeout: float = 8.0) -> list[dict[str, Any]]:
+    """Read-only reserve metrics for the user's Kamino market. Empty list on any failure."""
+    if not meta.get("kamino_market"):
+        return []
+    try:
+        rows = _fetch_json(
+            f"https://api.kamino.finance/kamino-market/{meta['kamino_market']}/reserves/metrics", timeout=timeout
+        )
+        best: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            asset = r.get("liquidityToken")
+            if asset not in meta["market_assets"]:
+                continue
+            nums = [float(r[k]) for k in ("totalSupplyUsd", "totalBorrowUsd", "supplyApy", "borrowApy")]
+            supply, borrow, s_apy, b_apy = nums
+            if not all(math.isfinite(n) for n in nums) or supply <= 0:
+                continue
+            if asset in best and best[asset]["supply_usd"] >= supply:
+                continue
+            best[asset] = {
+                "asset": asset,
+                "supply_usd": round(supply, 2),
+                "borrow_usd": round(borrow, 2),
+                "available_usd": round(max(0.0, supply - borrow), 2),
+                "utilization_pct": round(borrow / supply * 100.0, 2),
+                "supply_apy": round(s_apy * 100.0, 2),
+                "borrow_apy": round(b_apy * 100.0, 2),
+            }
+        return [best[a] for a in meta["market_assets"] if a in best]
+    except Exception:
+        return []
+
+
 def _match_vault(pools: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str, Any]:
     projs = {p.lower() for p in (meta.get("yield_projects") or [])}
     if not projs or not pools:
@@ -483,7 +535,7 @@ def _match_vault(pools: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str,
         blob = f"{p.get('symbol', '')} {p.get('poolMeta', '')}".lower()
         if "usdc" not in blob:
             continue
-        score = 2 if ("rockaway" in blob or "rwa" in blob) else 1
+        score = 2 if any(k in blob for k in meta.get("vault_prefer") or []) else 1
         cands.append((score, float(p.get("tvlUsd") or 0.0), p))
     if not cands:
         return {}
@@ -510,6 +562,8 @@ def fetch_venue_safety(timeout: float = 12.0) -> dict[str, Any]:
         f_tvls = {m["id"]: ex.submit(_fetch_protocol_tvl_series, m["llama_slugs"], timeout) for m in VENUES}
         f_news = {m["id"]: ex.submit(_fetch_google_news_rss, m["news_query"], 7, fast_to) for m in VENUES}
 
+        f_market = {m["id"]: ex.submit(_fetch_kamino_market, m, fast_to) for m in VENUES}
+
         usdc_px = f_usdc.result()
         all_hacks = f_hacks.result()
         yield_pools = f_yields.result()
@@ -529,6 +583,7 @@ def fetch_venue_safety(timeout: float = 12.0) -> dict[str, Any]:
                 recent_hacks=matched_hacks,
                 news_items=news,
                 usdc_price=usdc_px,
+                market=f_market[vid].result(),
             )
             ev["llama_slug"] = slug_used
             venues_out.append(ev)

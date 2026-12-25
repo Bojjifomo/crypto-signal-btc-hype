@@ -598,10 +598,10 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
     <div class="tbl-wrap" id="poolsBody"></div>
   </section>
 
-  <!-- 7b. Venue Safety & Bank-Run Monitor (HyperLend USDC · Kamino/RockawayX RWA · Bybit) -->
+  <!-- 7b. Venue Safety & Bank-Run Monitor (HyperLend USDC · Kamino SOL/BTC Market · Bybit) -->
   <section class="card" id="sec-venue-safety">
     <div class="card-head">
-      <div class="card-kicker"><span class="dot dot-green" id="vsDot"></span> 🛡 VENUE SAFETY &amp; BANK-RUN MONITOR · HYPERLEND · KAMINO/ROCKAWAYX · BYBIT</div>
+      <div class="card-kicker"><span class="dot dot-green" id="vsDot"></span> 🛡 VENUE SAFETY &amp; BANK-RUN MONITOR · HYPERLEND · KAMINO SOL/BTC · BYBIT</div>
       <div class="card-meta">
         <span id="vsUsdcPeg">USDC Peg: –</span>
         <span class="badge b-neutral" id="vsOverallBadge">CHECKING</span>
@@ -1666,6 +1666,7 @@ function renderVenueSafety() {{
         <div class="term-kv"><span>TVL Overall</span><strong>${{fmtTvl(tv.tvl_usd)}}</strong></div>
         <div class="term-kv"><span>1H / 7H / Z-Score</span><strong>${{fmtChg(tv.chg_1d_pct)}} / ${{fmtChg(tv.chg_7d_pct)}} / ${{tv.zscore_1d != null ? 'Z=' + (tv.zscore_1d >= 0 ? '+' : '') + tv.zscore_1d : 'Z=–'}}</strong></div>
         ${{vlt.apy != null ? `<div class="term-kv"><span>Vault (${{esc(vlt.pool_meta || vlt.symbol || 'USDC')}})</span><strong>${{fmtTvl(vlt.tvl_usd)}} · ${{vlt.apy}}% APY</strong></div>` : ''}}
+        ${{(v.market || []).map(r => `<div class="term-kv"><span>${{esc(r.asset)}} kepakai ${{Number(r.utilization_pct).toFixed(1)}}%</span><strong>pinjam ${{Number(r.borrow_apy).toFixed(2)}}% · simpan ${{Number(r.supply_apy).toFixed(2)}}%</strong></div>`).join('')}}
         <div style="margin-top:8px;font-size:11.5px;line-height:1.45;color:${{v.tone === 'red' ? '#b91c1c' : v.tone === 'amber' ? '#b45309' : 'var(--muted)'}};">
           <strong>Analisa:</strong> ${{esc(v.action)}}
           ${{flags.length ? '<div style="margin-top:4px;">' + flags.map(f => `<div>⚠ ${{esc(f)}}</div>`).join('') + '</div>' : ''}}
