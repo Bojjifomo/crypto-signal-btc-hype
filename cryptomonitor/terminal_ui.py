@@ -1,4 +1,4 @@
-"""Tab Terminal di halaman utama: baris perintah, layar aset, FUND, OPT, LIQ. Datanya dari terminal.py."""
+"""Tab Terminal di halaman utama: baris perintah, layar aset, PORT, FUND, OPT, LIQ. Data dari terminal.py dan portfolio.py."""
 
 TERM_CSS = r"""
 /* --- Terminal --- */
@@ -37,6 +37,10 @@ TERM_CSS = r"""
 .ladder .c, .ladder .p { display: flex; align-items: center; gap: 7px; } .ladder .p { flex-direction: row-reverse; }
 .ladder i { height: 13px; flex: 0 1 auto; min-width: 1px; } .ladder .c i { background: var(--green); border-radius: 0 3px 3px 0; } .ladder .p i { background: var(--red); border-radius: 3px 0 0 3px; }
 .ladder .k { text-align: center; } .ladder .k.here { background: var(--ink); color: var(--surface); border-radius: 6px; }
+#term [hidden] { display: none !important; }
+.share { display: flex; align-items: center; justify-content: flex-end; gap: 7px; } .share i { height: 8px; border-radius: 3px; background: var(--blue); flex: none; } .share span { min-width: 4ch; }
+#term td small { color: var(--ink-3); } .port-form .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.port-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; } .port-row > span:first-child { min-width: 0; overflow-wrap: anywhere; } .port-row small { color: var(--ink-3); } .port-row .btns { display: flex; gap: 6px; flex: none; }
 .liqbars { display: flex; align-items: center; height: 170px; gap: 3px; } .liqbars div { flex: 1; height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .liqbars span { flex: 1; display: flex; } .liqbars span:first-child { align-items: flex-end; border-bottom: 1px solid var(--ink-3); } .liqbars i { width: 100%; border-radius: 2px; }
 @media (max-width: 600px) { .cmdbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } .cmdbar form { grid-column: 1 / -1; } }
@@ -47,9 +51,9 @@ TERM_TAB = """
   <section class="card">
     <div class="card-head"><div class="card-kicker"><span class="dot dot-green"></span> TERMINAL</div><div class="card-meta" id="term-age"></div></div>
     <div class="cmdbar">
-      <form id="term-form"><input class="inp" id="term-in" list="term-list" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HYPE, BTC 4h, OPT ETH, FUND, LIQ" aria-label="Kode terminal"><datalist id="term-list"></datalist></form>
+      <form id="term-form"><input class="inp" id="term-in" list="term-list" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HYPE, BTC 4h, PORT, OPT ETH, FUND" aria-label="Kode terminal"><datalist id="term-list"></datalist></form>
       <button class="btn" data-go="BTC">BTC</button><button class="btn" data-go="HYPE">HYPE</button><button class="btn" data-go="SOL">SOL</button><button class="btn" data-go="ETH">ETH</button>
-      <button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
+      <button class="btn" data-go="PORT" title="Portofolio dan P&amp;L lo">PORT</button><button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
     </div>
   </section>
   <div id="term" aria-live="off"></div>
@@ -60,9 +64,9 @@ const Term = (() => {
 "use strict";
 const $ = (id) => document.getElementById(id), ok = Number.isFinite;
 const { usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy, forget } = Hub.ui;
-const FUNCS = { FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX" };
+const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX" };
 const TFS = ["15m", "1h", "4h", "1d"], TFNAME = { "15m": "15M", "1h": "1J", "4h": "4J", "1d": "1H" };
-let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi";
+let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi", port = null, portAt = 0, span = "month";
 const day = (t) => new Date(t * 1000).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "2-digit" });
 const at = (t) => new Date(t * 1000).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const go = (s) => '<button type="button" class="lnk" data-go="' + esc(s) + '">' + esc(s) + "</button>";
@@ -77,7 +81,7 @@ function parse(text) {
   const s = symbols.find((x) => x.toUpperCase() === a.toUpperCase()); if (!s) return null;
   b = b.toLowerCase(); return { code: s, arg: TFS.includes(b) ? b : "" };
 }
-const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, FUND, OPT, atau LIQ."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
+const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, PORT, FUND, OPT, atau LIQ."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
 
 /* Dipanggil router. Tanpa argumen: buka layar terakhir. */
 function open(code, arg) {
@@ -93,7 +97,7 @@ async function full() {
   const t = ++seq, c = cur; clearTimeout(timer);
   try {
     const x = await api("screen?code=" + encodeURIComponent(c.code) + "&arg=" + encodeURIComponent(c.arg)); if (t !== seq) return;
-    d = x; fullAt = Date.now(); draw();
+    d = x; fullAt = Date.now(); if (x.kind === "port") { port = x; portAt = fullAt; mine(); } else loadPort(); draw();
   } catch (e) {
     if (t !== seq) return;
     if (!d) $("term").innerHTML = '<section class="card">' + none(e.message === "unknown_code" ? "Kode " + c.code + " " + c.arg + " nggak ada datanya." : "Sumber data nggak menjawab. Dicoba lagi otomatis.") + "</section>";
@@ -123,7 +127,7 @@ function draw() {
   age();
   if (d.kind === "asset") return drawAsset();
   dropChart();
-  if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else $("term").innerHTML = liq();
+  if (d.kind === "port") portScreen(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else $("term").innerHTML = liq();
 }
 
 /* ---------- Layar aset ---------- */
@@ -145,7 +149,9 @@ function drawAsset() {
   const zones = h?.zones?.length ? '<div class="t-sub">Zona DCA lo</div>' + h.zones.map((z) => '<div class="kv"><span>Zona ' + z.n + '</span><strong>' + usd(z.low) + "–" + usd(z.high) + "</strong></div>").join("") + (h.risk ? '<div class="kv"><span>Garis risiko</span><strong class="down">' + usd(h.risk) + "</strong></div>" : "") : "";
   put("ta-fund", head("FUNDAMENTAL", "green") + (coin ? [["Kapitalisasi", money(coin.market_cap)], ["Volume spot 24 jam", money(coin.volume_24h)], ["Harga 7 hari", pct(coin.change_7d_pct)]].map(([k, x]) => '<div class="kv"><span>' + k + "</span><strong>" + x + "</strong></div>").join("") : "") +
     (d.fundamentals || []).map((r) => '<div class="kv"><span>' + esc(r.label) + (r.note ? '<br><small class="muted">' + esc(r.note) + "</small>" : "") + "</span><strong>" + (kind[r.kind] || n)(r.value) + "</strong></div>").join("") + (d.fundamentals === null ? down("Data on-chain") : !coin && !d.fundamentals.length ? none("Belum ada sumber fundamental buat " + d.symbol + ".") : ""));
-  put("ta-plan", head("ZONA DAN OPSI", "amber") + zones + (o ? '<div class="t-sub">Opsi ' + esc(day(o.ts)) + ' <button type="button" class="lnk" data-go="OPT ' + d.symbol + '">Buka OPT</button></div>' + [["Volatilitas tersirat", n(o.iv, 0) + "%"], ["Put/call", n(o.pc)], ["Max pain", usd(o.max_pain)]].map(([k, x]) => '<div class="kv"><span>' + k + "</span><strong>" + x + "</strong></div>").join("") : d.has_options ? down("Data opsi") : zones ? "" : none(d.symbol + " nggak ada di rencana DCA dan nggak punya opsi di Deribit.")));
+  const o1 = own(d.symbol), legs = (port?.perps || []).filter((x) => x.symbol === d.symbol);
+  const posisi = o1 || legs.length ? '<div class="t-sub">Punya lo <button type="button" class="lnk" data-go="PORT">Buka PORT</button></div>' + (o1 ? [["Jumlah", n(o1.qty, 5)], ["Nilai", money(o1.value)], ["Modal rata-rata", o1.avg ? usd(o1.avg) : "belum diisi"]].map(([k, x]) => '<div class="kv"><span>' + k + "</span><strong>" + x + "</strong></div>").join("") + (o1.pnl != null ? '<div class="kv"><span>P&L</span><strong class="' + sign(o1.pnl) + '">' + cash(o1.pnl) + " (" + pct(o1.pnl_pct) + ")</strong></div>" : "") : "") + legs.map((x) => '<div class="kv"><span>Perp ' + x.side + " " + x.leverage + '×</span><strong class="' + sign(x.pnl) + '">' + cash(x.pnl) + "</strong></div>").join("") : "";
+  put("ta-plan", head("POSISI, ZONA, OPSI", "amber") + posisi + zones + (o ? '<div class="t-sub">Opsi ' + esc(day(o.ts)) + ' <button type="button" class="lnk" data-go="OPT ' + d.symbol + '">Buka OPT</button></div>' + [["Volatilitas tersirat", n(o.iv, 0) + "%"], ["Put/call", n(o.pc)], ["Max pain", usd(o.max_pain)]].map(([k, x]) => '<div class="kv"><span>' + k + "</span><strong>" + x + "</strong></div>").join("") : d.has_options ? down("Data opsi") : zones || posisi ? "" : none(d.symbol + " nggak ada di rencana DCA dan nggak punya opsi di Deribit.")));
   const rows = Hub.news(d.symbol);
   put("ta-news", head("BERITA " + d.symbol, "red", rows.length + " judul") + (rows.slice(0, 6).map(story).join("") || none("Belum ada berita yang nyebut " + d.symbol + ".")));
   candles();
@@ -153,7 +159,7 @@ function drawAsset() {
 function header() {
   const m = d.market, s = d.stats, h = Hub.holding(d.symbol), b = d.book;
   put("ta-head", '<div class="t-head"><span class="sym">' + esc(d.symbol) + '</span><span class="px">' + usd(m.mark) + '</span><span class="chg ' + sign(m.change_24h_pct) + '">' + pct(m.change_24h_pct, 2) + " 24 jam</span>" +
-    (h?.mult != null ? badge(h.invalidated ? "DCA STOP" : "DCA " + n(h.mult) + "×", h.invalidated ? "red" : "green") : "") + (h?.where ? badge(h.where, "blue") : "") +
+    (h?.mult != null ? badge(h.invalidated ? "DCA STOP" : "DCA " + n(h.mult) + "×", h.invalidated ? "red" : "green") : "") + (h?.where ? badge(h.where, "blue") : "") + (own(d.symbol)?.pnl_pct != null ? badge("P&L LO " + pct(own(d.symbol).pnl_pct), own(d.symbol).pnl_pct < 0 ? "red" : "green") : "") +
     '<span class="tools"><span class="seg">' + TFS.map((t) => '<button type="button" class="' + (t === d.tf ? "active" : "") + '" data-go="' + esc(d.symbol + " " + t) + '">' + TFNAME[t] + "</button>").join("") + "</span></span></div>" +
     '<div class="stats">' + stat("Funding setahun", pct(m.funding_apr_pct), m.funding_apr_pct < 0 ? "short bayar long" : "long bayar short", m.funding_apr_pct > 25 ? "down" : "") + stat("OI Hyperliquid", money(m.oi_usd), "24 jam OKX " + pct(s.oi_24h_pct)) + stat("Volume 24 jam", money(m.volume_24h), "Hyperliquid") +
     stat("Spread", b?.spread_bps == null ? "–" : n(b.spread_bps, 2) + " bps", "makin kecil makin likuid") + stat("Long/short OKX", n(s.ratio), ok(s.ratio_rank) ? "lebih tinggi dari " + n(s.ratio_rank, 0) + "% jam terakhir" : "rasio akun") + stat("Premi ke oracle", pct(m.premium_pct, 3), m.premium_pct < 0 ? "perp di bawah spot" : "perp di atas spot") + "</div>");
@@ -190,7 +196,8 @@ async function candles() {
   const ma = api.addSeries(L.LineSeries, { color: css("--amber"), lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
   bars.priceScale().applyOptions({ scaleMargins: { top: .06, bottom: .2 } });
   const sym = d.symbol, marks = [];
-  const lines = () => { marks.splice(0).forEach((l) => bars.removePriceLine(l)); const h = Hub.holding(sym); if (!h) return; const add = (price, color, title) => price > 0 && marks.push(bars.createPriceLine({ price, color: css(color), title, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  const lines = () => { marks.splice(0).forEach((l) => bars.removePriceLine(l)); const h = Hub.holding(sym), a0 = own(sym); const add = (price, color, title) => price > 0 && marks.push(bars.createPriceLine({ price, color: css(color), title, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+    add(a0?.avg, "--ink", "Modal lo"); if (!h) return;
     h.zones.forEach((z) => { add(z.high, z.n === 1 ? "--green" : "--blue", "Z" + z.n + " atas"); add(z.low, z.n === 1 ? "--green" : "--blue", "Z" + z.n + " bawah"); }); add(h.risk, "--red", "Risiko"); };
   let rows = [];
   const paint = (r) => ({ time: r.time, value: r.volume, color: css(r.close >= r.open ? "--green" : "--red") + "55" });
@@ -206,6 +213,85 @@ async function candles() {
   api.subscribeCrosshairMove((e) => legend(e.time ? rows.find((r) => r.time === e.time) : rows.at(-1)));
 }
 new MutationObserver(() => chart?.theme()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* ---------- PORT ---------- */
+const own = (s) => port?.assets?.find((a) => a.code === s), cash = (v) => (v == null ? "–" : (v < 0 ? "-" : "+") + money(Math.abs(v)));
+async function loadPort() {
+  if (STATIC_MODE || Date.now() - portAt < 60000) return; portAt = Date.now();
+  try { port = await api("screen?code=PORT"); mine(); } catch { portAt = Date.now() - 45000; }
+}
+/* PORT dipakai di tempat lain juga: ringkasan Hari Ini, kalkulator DCA, dan layar aset. */
+function mine() {
+  const p = port, box = $("portstrip"); box.hidden = !p.configured;
+  if (p.configured) put("portstrip", head("PORTOFOLIO LO", "blue", '<button type="button" class="lnk" data-go="PORT">Buka PORT →</button>') + (p.wallet_ok === false ? '<p class="warn" style="margin:0 0 10px">Wallet Hyperliquid lagi nggak kebaca, jadi total ini belum termasuk isinya.</p>' : "") + '<div class="stats" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' + sums(p).slice(0, 4).join("") + "</div>" + p.reads.filter((r) => r.tone === "red").map((r) => '<p class="note"><b class="down">' + esc(r.title) + ".</b> " + esc(r.text) + "</p>").join(""));
+  Hub.recalc(); if (d?.kind === "asset" && $("ta-head")) { drawAsset(); }
+}
+const sums = (p) => { const fx = Hub.quoteIdr(); return [
+  stat("Total nilai", money(p.total), fx ? "Rp " + (p.total * fx).toLocaleString("id-ID", { notation: "compact", maximumFractionDigits: 2 }) : ""),
+  stat("24 jam", cash(p.change_24h), pct(p.change_24h_pct) + ", perkiraan", sign(p.change_24h)),
+  stat("P&L belum direalisasi", cash(p.pnl), p.perps.length ? "koin " + cash(p.spot_pnl) + ", perp " + cash(p.perp_pnl) : p.pnl == null ? "isi harga beli dulu" : "dari yang ada modalnya", sign(p.pnl)),
+  stat("Kas dan margin", money(p.cash), p.total > 0 ? n(p.cash / p.total * 100, 0) + "% dari total" : ""),
+  stat("Paparan kripto", money(p.exposure), p.exposure_pct == null ? "" : n(p.exposure_pct, 0) + "% dari total, termasuk perp", p.exposure_pct > 120 ? "down" : ""),
+  stat("Kalau semua turun 20%", cash(p.drop_20), "koin dan perp", sign(p.drop_20))]; };
+const NUM = 'type="number" step="any" min="0" inputmode="decimal"';
+const PSHELL = '<section class="card" id="pf-sum"></section><section class="card" id="pf-reads"></section><section class="card" id="pf-assets"></section><section class="card" id="pf-perps"></section>' +
+  '<div class="grid-2 even" style="align-items:start"><section class="card port-form"><form id="pf-form"><div class="card-head"><div class="card-kicker"><span class="dot dot-green"></span> CATAT POSISI</div><div class="card-meta">di luar Hyperliquid</div></div><p class="note" style="margin-top:0">Buat koin di exchange lain atau cold wallet. Rata-rata dihitung sendiri tiap lo catat beli.</p><div class="fields">' +
+  '<label>Jenis<select name="action"><option value="buy">Beli</option><option value="sell">Jual</option><option value="set">Atur ulang posisi</option><option value="cost">Harga beli koin di Hyperliquid</option></select></label><label>Aset<input name="symbol" autocapitalize="characters" autocomplete="off" spellcheck="false" list="term-list" placeholder="BTC" required></label>' +
+  '<label data-f="qty">Jumlah koin<input name="qty" ' + NUM + '></label><label>Harga per koin<input name="price" ' + NUM + '></label><label>Mata uang harga<select name="ccy"><option value="USD">USD ($)</option><option value="IDR">Rupiah (Rp)</option></select></label><label data-f="place">Tempat simpan<input name="place" maxlength="40" autocomplete="off" list="pf-places" placeholder="Lainnya"></label></div><datalist id="pf-places"></datalist><div class="btns"><button class="btn btn-primary">Simpan</button><span class="note" id="pf-hint" style="margin:0"></span></div></form><div id="pf-manual" style="margin-top:16px"></div></section>' +
+  '<div class="stack"><section class="card port-form"><form id="pf-wallet"><div class="card-head"><div class="card-kicker"><span class="dot dot-blue"></span> WALLET HYPERLIQUID</div><div class="card-meta" id="pf-wstate"></div></div><label class="note" for="pf-addr" style="display:block;margin:0 0 8px">Alamat publik 0x… aja, cuma buat dibaca. Jangan pernah isi private key.</label><input class="inp" id="pf-addr" autocomplete="off" spellcheck="false" placeholder="0x…"><div class="btns" style="margin-top:11px"><button class="btn btn-primary">Sambungkan</button><button class="btn" type="button" data-port="unlink" id="pf-unlink" hidden>Lepas wallet</button></div></form></section><section class="card" id="pf-hist"></section></div></div>';
+function portScreen() {
+  const p = d; if (!$("pf-sum")) { forget("pf-"); $("term").innerHTML = PSHELL; formState(); }
+  const show = (id, on) => ($(id).hidden = !on), nil = '<span class="muted">–</span>';
+  put("pf-sum", head("PORTOFOLIO LO", "blue", p.configured ? '<button type="button" class="btn" data-term="copy">Salin buat agent</button>' : "") + (p.configured ? (p.wallet_ok === false ? '<p class="warn" style="margin:0 0 10px"><b>Wallet Hyperliquid lagi nggak kebaca.</b> Total di bawah belum termasuk isinya, dan bakal dicoba lagi otomatis.</p>' : "") + '<div class="stats" style="margin-top:0">' + sums(p).join("") + "</div>" + notes(p) :
+    none("Belum ada isinya. Sambungkan wallet Hyperliquid, atau catat posisi pertama lo di bawah.")));
+  show("pf-reads", p.reads.length); if (p.reads.length) put("pf-reads", head("BACAAN PORTOFOLIO", "violet", "aturan tetap") + '<div class="reads">' + p.reads.map((r) => '<article class="read ' + esc(r.tone) + '"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + "</p></article>").join("") + "</div>");
+  show("pf-assets", p.assets.length); if (p.assets.length) { const top = Math.max(...p.assets.map((a) => a.share_pct || 0), 1);
+    put("pf-assets", head("ASET", "green", p.assets.length + " koin") + table(["Aset", "Nilai", "P&L", "Porsi", "24 jam", "Jumlah", "Harga", "Modal rata-rata"], p.assets.map((a) => [{ html: (a.code ? '<button type="button" class="lnk" data-go="' + esc(a.code) + '">' + esc(a.symbol) + "</button>" : esc(a.symbol)) },
+      money(a.value), a.pnl == null ? { html: nil } : [cash(a.pnl) + " (" + pct(a.pnl_pct) + ")", sign(a.pnl)],
+      { html: '<div class="share"><i style="width:' + Math.max(2, (a.share_pct || 0) / top * 60).toFixed(0) + 'px"></i><span>' + n(a.share_pct, 0) + "%</span></div>" }, [pct(a.change_24h_pct), sign(a.change_24h_pct)], n(a.qty, a.qty >= 1000 ? 0 : 5), usd(a.price),
+      a.avg ? { html: usd(a.avg) + (a.no_cost ? "<br>" + (a.hl_no_cost ? '<button type="button" class="lnk" data-cost="' + esc(a.symbol) + '">' + n(a.no_cost, 4) + " tanpa modal</button>" : "<small>" + n(a.no_cost, 4) + " tanpa modal</small>") : "") } : { html: '<button type="button" class="lnk" data-cost="' + esc(a.symbol) + '">Isi modal</button>' }])) + '<p class="note">Modal koin di Hyperliquid ngikut catatan Hyperliquid. Hasil stake biasanya nggak punya catatan modal, jadi bisa lo isi sendiri.</p>'); }
+  show("pf-perps", p.perps.length); if (p.perps.length) put("pf-perps", head("PERP", "amber", p.perps.length + " posisi") + table(["Posisi", "Nilai", "P&L", "Likuidasi", "Entry", "Harga", "Funding diterima"], p.perps.map((x) => [{ html: go(x.symbol) + ' <small class="' + (x.side === "long" ? "up" : "down") + '">' + x.side.toUpperCase() + " " + x.leverage + "×</small>" }, money(x.value), [cash(x.pnl) + " (" + pct(x.roe_pct) + ")", sign(x.pnl)],
+    x.liq_pct == null ? "–" : [usd(x.liq) + " (" + n(x.liq_pct, 0) + "% lagi)", x.liq_pct < 12 ? "down" : x.liq_pct < 25 ? "warn" : ""], usd(x.entry), usd(x.mark), [cash(x.funding), sign(x.funding)]])) + '<p class="note">Persen P&L dihitung dari margin. Harga likuidasi bisa geser kalau saldo atau posisi lain berubah.</p>');
+  put("pf-manual", p.manual.concat(p.hl_costs).length ? '<div class="t-sub">Catatan lo</div>' + p.manual.map((r) => prow(r, n(r.qty, 6) + " " + r.symbol, r.place + (r.avg ? ", modal " + usd(r.avg) : ", modal belum diisi"))).join("") + p.hl_costs.map((r) => prow(r, "Harga beli " + r.symbol, "Hyperliquid, " + usd(r.avg))).join("") : "");
+  $("pf-places").innerHTML = [...new Set(p.manual.map((r) => r.place))].map((x) => '<option value="' + esc(x) + '">').join("");
+  $("pf-wstate").innerHTML = p.wallet ? badge(p.wallet, p.wallet_ok ? "green" : "amber") : "belum tersambung"; $("pf-unlink").hidden = !p.wallet;
+  const hs = Object.keys(p.history).filter((k) => p.history[k].length > 1); if (!hs.includes(span)) span = hs[0] || "month";
+  show("pf-hist", hs.length); if (hs.length) { const r = p.history[span]; put("pf-hist", head("P&L HYPERLIQUID", "violet", '<span class="seg">' + hs.map((k) => '<button type="button" class="' + (k === span ? "active" : "") + '" data-span="' + k + '">' + { week: "7 hari", month: "30 hari", allTime: "Semua" }[k] + "</button>").join("") + "</span>") + '<div class="t-sub">Perubahan <span class="' + sign(r.at(-1).pnl - r[0].pnl) + '">' + cash(r.at(-1).pnl - r[0].pnl) + "</span></div>" + lineChart("ph-" + span, r.map((x) => ({ v: x.pnl, l: at(x.ts) })), { h: 150, fmt: cash, label: "P&L Hyperliquid" }) + '<p class="note">Sudah dan belum direalisasi, setoran dan penarikan nggak dihitung. Cuma dari wallet Hyperliquid.</p>'); }
+}
+const prow = (r, a, b) => '<div class="port-row"><span><b>' + esc(a) + "</b><br><small>" + esc(b) + '</small></span><span class="btns"><button type="button" class="btn" data-port="edit" data-s="' + esc(r.symbol) + '" data-p="' + esc(r.place) + '">Ubah</button><button type="button" class="btn" data-port="delete" data-s="' + esc(r.symbol) + '" data-p="' + esc(r.place) + '">Hapus</button></span></div>';
+const notes = (p) => [p.missing.length && "Belum kebaca: " + p.missing.join(", ") + ".", p.unpriced.length && "Nggak ada harganya, jadi nggak dihitung: " + p.unpriced.slice(0, 6).join(", ") + (p.unpriced.length > 6 ? " dan " + (p.unpriced.length - 6) + " lagi" : "") + ".", p.vaults > 1 && "Termasuk " + money(p.vaults) + " di vault.", p.dust > 1 && "Termasuk koin receh " + money(p.dust) + ".",
+  p.mismatch != null && "Hyperliquid nyatat isi wallet beda " + cash(p.mismatch) + " dari hitungan ini, jadi totalnya anggap perkiraan."].filter(Boolean).map((x) => '<p class="note">' + esc(x) + "</p>").join("");
+/* Isi form nggak ikut digambar ulang tiap menit, jadi ketikan lo aman. */
+function formState() {
+  const f = $("pf-form"); if (!f) return; const e = f.elements, a = e.action.value, fx = Hub.quoteIdr(), v = +e.price.value, idr = e.ccy.value === "IDR";
+  f.querySelectorAll("[data-f]").forEach((x) => (x.hidden = a === "cost")); e.qty.required = a !== "cost"; e.price.required = a === "buy" || a === "cost";
+  $("pf-hint").textContent = idr ? (fx ? (v > 0 ? "≈ " + usd(v / fx) + ", kurs Rp " + n(fx, 0) : "Dikonversi pakai kurs sekarang") : "Kurs belum kebaca, pakai USD dulu") : a === "sell" ? "Harga jual opsional, buat lihat untungnya" : a === "set" ? "Ganti isi catatan lama" : "";
+}
+async function send(body) {
+  try {
+    const r = await fetch("/api/term/port", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), x = await r.json();
+    Hub.toast(r.ok ? x.message : x.message || "Gagal nyimpen. Coba lagi."); if (r.ok) { portAt = 0; if (d?.kind === "port") await full(); } return r.ok;
+  } catch { Hub.toast("Server nggak kejangkau, belum kesimpan."); return false; }
+}
+/* Pas mode Ubah, aset dan tempat dikunci. Kalau bisa diganti, catatan lama ketinggalan dan posisinya kehitung dobel. */
+const lock = (on) => ["symbol", "place"].forEach((k) => ($("pf-form").elements[k].readOnly = on));
+function fill(v) { const f = $("pf-form"); f.reset(); lock(true); for (const k in v) f.elements[k].value = v[k] ?? ""; formState(); f.scrollIntoView({ block: "center", behavior: "smooth" }); f.elements[v.action === "cost" ? "price" : "qty"].focus({ preventScroll: true }); }
+document.addEventListener("input", (e) => { if (!e.target.closest("#pf-form")) return; if (e.target.name === "action") lock(false); formState(); });
+document.addEventListener("submit", async (e) => {
+  const f = e.target; if (f.id !== "pf-form" && f.id !== "pf-wallet") return; e.preventDefault();
+  if (f.id === "pf-wallet") { const a = $("pf-addr").value.trim(); if (!a) return Hub.toast("Isi alamatnya dulu."); if (await send({ action: "wallet", address: a })) $("pf-addr").value = ""; return; }
+  const v = Object.fromEntries(new FormData(f)), fx = Hub.quoteIdr(); if (v.ccy === "IDR" && v.price) { if (!fx) return Hub.toast("Kurs belum kebaca, isi harga dalam USD dulu."); v.price = v.price / fx; } delete v.ccy;
+  const b = f.querySelector(".btn-primary"); b.disabled = true; if (await send(v)) { f.reset(); lock(false); formState(); } b.disabled = false;
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-port]"), s = e.target.closest("[data-span]"), c = e.target.closest("[data-cost]");
+  if (s) { span = s.dataset.span; portScreen(); }
+  if (c) { const a = d.assets.find((x) => x.symbol === c.dataset.cost), m = a.parts.find((x) => !x.place.startsWith("Hyperliquid")); fill(a.hl_no_cost ? { action: "cost", symbol: a.symbol } : { action: "set", symbol: a.symbol, qty: m.qty, place: m.place }); }
+  if (!b) return; const { s: symbol, p: place, port: what } = b.dataset;
+  if (what === "unlink") return confirm("Lepas wallet Hyperliquid dari PORT? Catatan manual tetap ada.") && send({ action: "wallet", address: "" });
+  if (what === "delete") return confirm("Hapus catatan " + symbol + "?") && send({ action: "delete", symbol, place });
+  const r = d.manual.concat(d.hl_costs).find((x) => x.symbol === symbol && x.place === place); fill(place === "@hl" ? { action: "cost", symbol, price: r.avg } : { action: "set", symbol, place, qty: r.qty, price: r.avg });
+});
 
 /* ---------- FUND ---------- */
 function fund() {
@@ -253,11 +339,13 @@ document.addEventListener("click", (e) => {
 });
 $("term-form").onsubmit = (e) => { e.preventDefault(); if (go2($("term-in").value)) { $("term-in").value = ""; $("term-in").blur(); } };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
-if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("FUND", "OPT", "LIQ").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
+if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
 /* Buat palette: ketik kode, langsung ada di urutan pertama. */
 const suggest = (t) => { const c = parse(t); return c ? [[(FUNCS[c.code] ? c.code + " · " + FUNCS[c.code] + (c.arg ? " " + c.arg : "") : c.code + " · layar aset" + (c.arg ? " " + TFNAME[c.arg] : "")), "terminal", () => go2(t)]] : []; };
 /* Zona, berita, dan kapitalisasi datang dari /api/wire, jadi ikut digambar ulang saat itu berubah. */
-const hubChanged = () => { if (d?.kind === "asset" && $("term").offsetParent) drawAsset(); };
-return { open, go: go2, suggest, hubChanged };
+const hubChanged = () => { loadPort(); if (port) mine(); else if (d?.kind === "asset" && $("term").offsetParent) drawAsset(); };
+/* Tombol di stress test: isi nilai spot dari PORT, sisanya biarin. */
+function toStress() { if (!port?.assets?.length) { Hub.toast("PORT masih kosong. Isi dulu di tab Terminal."); return; } const v = (s) => Math.round(Math.max(0, port.assets.find((a) => a.symbol === s)?.value || 0)); for (const [id, s] of [["stBtc", "BTC"], ["stHype", "HYPE"], ["stSol", "SOL"]]) $(id).value = v(s); calcStress(); Hub.toast("Spot BTC, HYPE, dan SOL diisi dari PORT"); }
+return { open, go: go2, suggest, hubChanged, own, toStress };
 })();
 """

@@ -165,7 +165,7 @@ def make_handler(state: BriefingState):
             self.wfile.write(body)
 
         def _term(self, what: str, qs: dict) -> None:
-            from . import terminal
+            from . import portfolio, terminal
             arg = lambda k, d="": (qs.get(k) or [d])[0]  # noqa: E731
             try:
                 if what == "symbols":
@@ -175,6 +175,9 @@ def make_handler(state: BriefingState):
                 elif what == "tick":
                     sym, tf = terminal.resolve(arg("s")), arg("tf", "1h")
                     out = terminal.tick(sym, tf) if sym and tf in terminal.TF else None
+                elif what == "screen" and arg("code").upper() == "PORT":
+                    out = portfolio.build(state.db_path)
+                    out["text"] = portfolio.as_text(out)
                 elif what == "screen":
                     out = terminal.screen(arg("code"), arg("arg"))
                     if out:
@@ -312,6 +315,25 @@ def make_handler(state: BriefingState):
                     return
                 started = wire.schedule(force=True)
                 self._send_json({"accepted": True, "refreshing": wire.busy, "coalesced": not started}, 202)
+                return
+            if path == "/api/term/port":
+                from . import portfolio
+
+                if not same_origin(self.headers):
+                    self._send_json({"error": "forbidden"}, 403)
+                    return
+                try:
+                    body = self._read_json_body()
+                    if not isinstance(body, dict):
+                        raise ValueError
+                    self._send_json({"ok": True, "message": portfolio.update(state.db_path, body)})
+                except portfolio.BadInput as exc:
+                    self._send_json({"error": "bad_input", "message": str(exc)}, HTTPStatus.BAD_REQUEST)
+                except ValueError:
+                    self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+                except Exception as exc:
+                    print(f"[terminal] port: {type(exc).__name__}", file=sys.stderr, flush=True)
+                    self._send_json({"error": "failed", "message": "Harga Hyperliquid lagi nggak kebaca, belum kesimpan."}, HTTPStatus.BAD_GATEWAY)
                 return
             if path == "/api/refresh":
                 snap = state.get_snapshot(force_fast=True, force_slow=True)

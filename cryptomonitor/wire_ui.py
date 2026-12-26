@@ -183,6 +183,7 @@ TODAY_TOP = """
 DRIVERS_CARD = '<section class="card hub" id="drivers"></section>'
 
 TODAY_REST = """
+  <section class="card hub" id="portstrip" hidden></section>
   <section class="card hub" id="minis"></section>
   <section class="card hub" id="reads"></section>
   <div class="grid-2 hub">
@@ -287,7 +288,7 @@ SYSTEM_TAB = """
 """
 
 OVERLAYS = """
-<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Kode (HYPE, FUND, OPT ETH) atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
+<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Kode (HYPE, PORT, OPT ETH) atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
 <div id="toast" role="status" hidden></div>
 """
 
@@ -561,6 +562,7 @@ function calcDca() {
   if (!h) return out(f, none("Menunggu data desk."));
   const mult = h.invalidated ? 0 : h.mult, base = data.hub.base_idr?.[sym];
   live(f, "fund", ok(base) && ok(mult) ? base * mult : NaN); live(f, "now", ok(h.market_pct) ? h.market_pct : 50); live(f, "fx", data.tape.USDIDR?.value);
+  const mine = Term.own(sym); if (mine?.avg) { live(f, "qty", mine.qty); live(f, "avg", mine.avg); }
   const fund = val(f, "fund"), fx = val(f, "fx"), now = Math.min(100, Math.max(0, val(f, "now")));
   if (mult === 0 && f.elements.fund.value === "") return out(f, '<span class="big down">Tranche 0</span>' + sub("Aturan v2 lagi nggak kasih jatah beli buat " + sym + "."));
   if (!(fund > 0) || !(fx > 0)) return out(f, none("Isi dana dan kurs dulu."));
@@ -691,6 +693,6 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 const holding = (s) => data?.hub.holdings.find((h) => h.symbol === s), coin = (s) => data?.market.coins?.find((c) => c.symbol === s.toUpperCase());
 const newsOf = (s) => (data?.news || []).filter((r) => r.assets.includes(s) || (r.mine || []).includes("Posisi " + s));
 const forget = (prefix) => Object.keys(drawn).forEach((k) => k.startsWith(prefix) && delete drawn[k]);
-return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
+return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, recalc: calc, quoteIdr: () => data?.tape?.USDIDR?.value, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
 })();
 """

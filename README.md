@@ -75,9 +75,14 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   `HYPE` atau `BTC 4h` buka layar aset (candle dengan zona DCA, order book, funding, OI, long/short, fundamental, opsi, berita),
   `FUND` funding Hyperliquid lawan Binance dan Bybit, `OPT ETH` opsi Deribit, `LIQ` likuidasi OKX 24 jam.
   Bisa dibuka langsung lewat link, contoh `http://localhost:8800/#go/HYPE/4h`. Semua sumber gratis tanpa API key.
+  `PORT` portofolio lo: isi wallet Hyperliquid (cukup alamat publik, read-only) digabung catatan manual buat koin di tempat lain.
+  Isinya total nilai, P&L, modal rata-rata, jarak likuidasi, dan funding. Modal rata-rata juga muncul di chart aset, kalkulator DCA,
+  dan stress test. Semua disimpan di `data/monitor.db` lokal. Halaman ini nggak pakai password, jadi siapa pun yang bisa buka
+  port `8800` di jaringan lo bisa lihat angkanya.
   Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
   ```bash
   python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap
+  python3 -m cryptomonitor term PORT          # portofolio, tanpa alamat wallet
   python3 -m cryptomonitor term check         # tes langsung semua sumber, exit 1 kalau ada yang gagal
   ```
   Chart memakai [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0), disimpan di `cryptomonitor/static/`.
