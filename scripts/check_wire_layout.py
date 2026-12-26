@@ -11,8 +11,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cryptomonitor import radar_wire as w
+from cryptomonitor import terminal
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
+from tests.fixtures.terminal_feed import fake_get
 
 
 def fixture():
@@ -136,7 +138,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""() => {
  const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
@@ -177,11 +179,15 @@ def check(browser, base, width, height, edition, out):
         page.evaluate("d => { if ((document.documentElement.dataset.theme === 'night') !== d) toggleTheme(); }", dark)
         for view in VIEWS:
             page.evaluate("v => { location.hash = v }", view)
-            page.locator(f"#t-{view}.on").wait_for()
+            page.locator(f"#t-{'terminal' if view.startswith('go/') else view}.on").wait_for()
+            if view.startswith("go/"):
+                page.locator("#term .card >> nth=1").wait_for()
+                if view in ("go/HYPE", "go/kPEPE"):
+                    page.locator("#candles canvas").first.wait_for()
             issues = page.evaluate(CHECK)
             assert not issues, (width, view, dark, issues)
             page.screenshot(
-                path=out / f"{view}-{width}-{'dark' if dark else 'light'}.png",
+                path=out / f"{view.replace('/', '-')}-{width}-{'dark' if dark else 'light'}.png",
                 full_page=True,
             )
         assert page.locator('img,[href^="javascript:"]').count() == 0
@@ -223,6 +229,7 @@ def main():
     with (
         tempfile.TemporaryDirectory() as tmp,
         patch.object(w.WireState, "get", return_value=edition),
+        patch.object(terminal, "get", fake_get),
         patch.object(w.WireState, "schedule", return_value=True),
     ):
         state = BriefingState(Path(tmp) / "test.db", load_config())

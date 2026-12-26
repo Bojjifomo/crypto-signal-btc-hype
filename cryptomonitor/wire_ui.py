@@ -18,6 +18,7 @@ FILTERS = (
 
 TABS = (
     ("hari-ini", "Hari Ini"),
+    ("terminal", "Terminal"),
     ("aset", "Aset"),
     ("ihsg", "IHSG"),
     ("makro", "Makro & ETF"),
@@ -281,11 +282,12 @@ SYSTEM_TAB = """
         <a class="btn" href="/dashboard">Chart Workstation</a><a class="btn" href="/lp-pulse">⚡ LP Pulse</a></div></section>
     </div>
   </div>
-  <section class="card" id="sources"></section>
+  <div class="grid-2 even" style="align-items:start"><section class="card"><div class="card-head"><div class="card-kicker"><span class="dot dot-green"></span> SUMBER TERMINAL</div><div class="card-meta">tes semua: python3 -m cryptomonitor term check</div></div><div id="termsrc"></div></section>
+  <section class="card" id="sources"></section></div>
 """
 
 OVERLAYS = """
-<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Mau ke mana atau ngapain?" aria-label="Perintah"><div id="cmds"></div></dialog>
+<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Kode (HYPE, FUND, OPT ETH) atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
 <div id="toast" role="status" hidden></div>
 """
 
@@ -452,7 +454,7 @@ function render(x) {
     '<p class="note">Kiri merah menekan, kanan hijau mendukung. Rangkuman arah, belum di-backtest.</p>' + sinceLast(x));
   put("minis", head("POSISI LO DAN ZONA DCA", "brown", "hijau = zona 1, biru = zona 2") + (h.holdings.length ? '<div class="minis">' + h.holdings.map((r) => {
     const c = DATA?.conclusions?.coins?.[r.symbol], line = series(r.symbol), m = multText(r);
-    return '<a class="mini" href="#aset"><div class="row top"><span class="hold-sym">' + esc(r.symbol) + "</span>" + (m ? badge(m, r.invalidated ? "red" : "green") : "") + '</div><div class="row"><span class="hold-px">' + usd(r.price) + '</span><span class="mono ' + sign(r.change_24h) + '" style="font-size:13px;font-weight:700">' + pct(r.change_24h) + "</span></div>" +
+    return '<a class="mini" href="' + (r.symbol === "NVDA" ? "#aset" : "#go/" + esc(r.symbol)) + '"><div class="row top"><span class="hold-sym">' + esc(r.symbol) + "</span>" + (m ? badge(m, r.invalidated ? "red" : "green") : "") + '</div><div class="row"><span class="hold-px">' + usd(r.price) + '</span><span class="mono ' + sign(r.change_24h) + '" style="font-size:13px;font-weight:700">' + pct(r.change_24h) + "</span></div>" +
       (line.length > 4 ? lineChart("mn-" + r.symbol, line, { h: 92, bare: true, zones: zonesOf(r), fmt: usd, label: r.symbol + " 90 hari" }) : "") +
       '<div class="where"><b>' + esc(r.where) + "</b>" + (r.zones[0] ? "<br>Zona 1: " + usd(r.zones[0].low) + "–" + usd(r.zones[0].high) : "") + "</div>" + (c?.badge ? "<div>" + badge(c.badge, ["green", "red", "amber", "blue"].includes(c.tone) ? c.tone : "neutral") + "</div>" : "") + "</a>";
   }).join("") + "</div>" : none("Menunggu data desk.")));
@@ -467,7 +469,7 @@ function render(x) {
 
   /* Aset */
   const cols = ["Perp", "Harga", "24 jam", "OI", "Funding"], ps = x.derivatives.perps;
-  const perp = (r) => [r.symbol, usd(r.mark), [pct(r.change_24h_pct), sign(r.change_24h_pct)], money(r.oi_usd), [pct(r.funding_apr_pct), r.funding_apr_pct > 25 ? "down" : r.funding_apr_pct < 0 ? "up" : ""]];
+  const perp = (r) => [{ html: '<button type="button" class="lnk" data-go="' + esc(r.symbol) + '">' + esc(r.symbol) + "</button>" }, usd(r.mark), [pct(r.change_24h_pct), sign(r.change_24h_pct)], money(r.oi_usd), [pct(r.funding_apr_pct), r.funding_apr_pct > 25 ? "down" : r.funding_apr_pct < 0 ? "up" : ""]];
   put("perps", head("HYPERLIQUID PERPS", "blue", "funding disetahunkan") + (ps.length ? table(cols, ps.slice(0, 7).map(perp)) + (ps.length > 7 ? '<details class="fold"><summary>' + (ps.length - 7) + " perp lagi</summary>" + table(cols, ps.slice(7).map(perp)) + "</details>" : "") : none("Datanya belum ada.")));
   put("odds", head("PELUANG POLYMARKET", "violet", "harga sempat disentuh") + ('<div class="reads">' + Object.entries(x.predictions.ladders).filter(([, r]) => r.length).map(([k, all]) => {
     const px = x.tape[k]?.value ?? x.derivatives.perps.find((r) => r.symbol === k)?.mark, exp = Math.min(...all.map((r) => r.expiry)), rows = all.filter((r) => r.expiry === exp);
@@ -499,7 +501,7 @@ function render(x) {
   const ST = { ok: ["AMAN", "green"], warn: ["CEK", "amber"], fail: ["GAGAL", "red"], off: ["MATI", "neutral"] };
   put("checks", head("KUALITAS DATA", "green", x.health.live + "/" + x.health.total + " feed live") + h.checks.map((c) => { const [t, tone] = ST[c.status] || [c.status, "neutral"]; return '<div class="chk"><div>' + badge(t, tone) + "</div><div><b>" + esc(c.name) + "</b><br><small>" + esc(c.detail) + (c.fix ? "<br>" + esc(c.fix) : "") + "</small></div></div>"; }).join(""));
   put("sources", '<details class="fold"><summary>Rincian ' + x.health.total + " feed</summary>" + table(["Feed", "Status", "Umur"], Object.entries(x.health.sources).map(([k, v]) => [k, [v.status === "live" ? "live" : (v.status === "stale" ? "lama" : "mati") + (v.error ? " (" + v.error + ")" : ""), v.status === "live" ? "up" : "warn"], v.age_s == null ? "–" : Math.floor(v.age_s / 60) + " menit"])) + "</details>");
-  news(); calc();
+  news(); calc(); Term.hubChanged();
   /* Kartu desk ikut harga live dan riwayat harian, supaya nggak ada dua angka beda di satu halaman. */
   const key = JSON.stringify([["NVDA", "IHSG"].map((k) => x.charts?.[k]?.at(-1)?.ts), ["BTC", "HYPE", "SOL"].map((k) => x.tape[k]?.value)]);
   if (key !== drawnCharts) { drawnCharts = key; renderHoldings(); renderNvdaAndStocks(); renderIhsg(); }
@@ -634,7 +636,7 @@ const COMMANDS = [
 ];
 let picked = 0, hits = [];
 function commands() {
-  const t = $("q").value.trim().toLowerCase(); hits = COMMANDS.filter((c) => c[0].toLowerCase().includes(t)); picked = Math.max(0, Math.min(picked, hits.length - 1));
+  const t = $("q").value.trim().toLowerCase(); hits = [...Term.suggest(t), ...COMMANDS.filter((c) => c[0].toLowerCase().includes(t))]; picked = Math.max(0, Math.min(picked, hits.length - 1));
   $("cmds").innerHTML = hits.map((c, i) => '<button type="button" data-i="' + i + '" class="' + (i === picked ? "on" : "") + '"><span>' + esc(c[0]) + "</span><small>" + esc(c[1]) + "</small></button>").join("") || none("Nggak ketemu.");
   $("cmds").children[picked]?.scrollIntoView?.({ block: "nearest" });
 }
@@ -653,7 +655,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!$("palette").open) openPalette(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || $("palette").open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.key === "/") { e.preventDefault(); openPalette(); }
-  const tab = document.querySelectorAll("[data-tab]")[+e.key - 1]; if (tab && /^[1-8]$/.test(e.key)) location.hash = tab.dataset.tab;
+  const tab = document.querySelectorAll("[data-tab]")[+e.key - 1]; if (tab && /^[1-9]$/.test(e.key)) location.hash = tab.dataset.tab;
 });
 
 /* ---------- Sistem ---------- */
@@ -666,6 +668,10 @@ async function system() {
     const a = await (await fetch("/api/widget/agy", { cache: "no-store" })).json();
     put("agy", a.available ? kv("Update terakhir", ok(a.age_min) ? a.age_min + " menit lalu" : "–") + kv("Sesi jalan", n(a.counts?.running, 0)) + kv("Butuh perhatian", n(a.counts?.needsAttention, 0), a.counts?.needsAttention ? "warn" : "") + (a.tasks ? kv("Task terbuka", n(a.tasks.open, 0)) : "") + (a.health?.banner ? kv("Kondisi", a.health.banner) : "") : none("Belum ada data dari agy-office di mesin ini."));
   } catch { put("agy", none("Status agent gagal dibaca.")); }
+  try {
+    const h = Object.entries((await (await fetch("/api/term/health", { cache: "no-store" })).json()).sources);
+    put("termsrc", h.length ? h.map(([k, v]) => '<div class="svc"><span><b>' + esc(k) + "</b><br><small>" + (v.ok_at ? "berhasil " + esc(ago(v.ok_at)) + (ok(v.ms) ? ", " + v.ms + " ms" : "") : "belum pernah berhasil") + "</small></span>" + badge(v.error ? v.error : "LIVE", v.error ? "amber" : "green") + "</div>").join("") : none("Belum ada yang ditarik. Buka tab Terminal dulu."));
+  } catch { put("termsrc", none("Status sumber terminal gagal dibaca.")); }
 }
 
 let timer, seq = 0;
@@ -682,6 +688,9 @@ async function load() {
 }
 async function refresh() { const r = await fetch("/api/wire/refresh", { method: "POST" }); if (r.ok) await load(); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-return { load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
+const holding = (s) => data?.hub.holdings.find((h) => h.symbol === s), coin = (s) => data?.market.coins?.find((c) => c.symbol === s.toUpperCase());
+const newsOf = (s) => (data?.news || []).filter((r) => r.assets.includes(s) || (r.mine || []).includes("Posisi " + s));
+const forget = (prefix) => Object.keys(drawn).forEach((k) => k.startsWith(prefix) && delete drawn[k]);
+return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
 })();
 """

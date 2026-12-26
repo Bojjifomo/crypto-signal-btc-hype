@@ -164,6 +164,29 @@ def make_handler(state: BriefingState):
             self.end_headers()
             self.wfile.write(body)
 
+        def _term(self, what: str, qs: dict) -> None:
+            from . import terminal
+            arg = lambda k, d="": (qs.get(k) or [d])[0]  # noqa: E731
+            try:
+                if what == "symbols":
+                    out = {"symbols": list(terminal.perps())}
+                elif what == "health":
+                    out = {"sources": terminal.cache.health}
+                elif what == "tick":
+                    sym, tf = terminal.resolve(arg("s")), arg("tf", "1h")
+                    out = terminal.tick(sym, tf) if sym and tf in terminal.TF else None
+                elif what == "screen":
+                    out = terminal.screen(arg("code"), arg("arg"))
+                    if out:
+                        out["text"] = terminal.as_text(out)
+                else:
+                    out = None
+            except Exception as exc:
+                print(f"[terminal] {what}: {type(exc).__name__}", file=sys.stderr, flush=True)
+                self._send_json({"error": "source_down"}, HTTPStatus.BAD_GATEWAY)
+                return
+            self._send_json(out or {"error": "unknown_code"}, HTTPStatus.OK if out else HTTPStatus.NOT_FOUND)
+
         def _read_json_body(self) -> dict:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 256_000:
@@ -195,6 +218,18 @@ def make_handler(state: BriefingState):
                 finally:
                     conn.close()
                 self._send_json({"services": probe_services(fault_url)})
+                return
+            if path.startswith("/api/term/"):
+                self._term(path.removeprefix("/api/term/"), qs)
+                return
+            if path == "/static/lightweight-charts.js":
+                body = (Path(__file__).parent / "static" / "lightweight-charts.js").read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             if path in ("/lp-pulse", "/lp-pulse/"):
                 win_h = int((qs.get("window") or ["24"])[0]) if (qs.get("window") or ["24"])[0].isdigit() else 24
