@@ -65,12 +65,22 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
 - **Halaman utama = The Wire (`/`):** desk dan Wire jadi satu halaman, dibagi per tab: Hari Ini (tindakan, playbook,
-  neraca makro, posisi, analisa), Aset, IHSG, Makro & ETF, LP, Berita, Tools (stress test, tranche DCA, uji range LP,
+  neraca makro, posisi, analisa), Terminal, Aset, IHSG, Makro & ETF, LP, Berita, Tools (stress test, tranche DCA, uji range LP,
   ukuran posisi), Sistem (kualitas data dan status aplikasi lain). Mode **Full Desk** nampilin semuanya dalam satu scroll,
   **Week Card** versi ringkas. `/wire` dan `/desk` membuka halaman yang sama.
-  Tekan `/` buat cari perintah, `1` sampai `8` buat pindah tab. Pengaturan ada di tombol ⚙.
+  Tekan `/` buat cari perintah, `1` sampai `9` buat pindah tab. Pengaturan ada di tombol ⚙.
   Skor makro cuma rangkuman arah, belum di-backtest, dan nggak mengubah aturan DCA v2.
   Lihat dengan data contoh: `python3 scripts/check_wire_layout.py --serve 8811`.
+- **Tab Terminal (gaya Bloomberg, khusus kripto):** ketik kode di baris perintah atau lewat `/`.
+  `HYPE` atau `BTC 4h` buka layar aset (candle dengan zona DCA, order book, funding, OI, long/short, fundamental, opsi, berita),
+  `FUND` funding Hyperliquid lawan Binance dan Bybit, `OPT ETH` opsi Deribit, `LIQ` likuidasi OKX 24 jam.
+  Bisa dibuka langsung lewat link, contoh `http://localhost:8800/#go/HYPE/4h`. Semua sumber gratis tanpa API key.
+  Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
+  ```bash
+  python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap
+  python3 -m cryptomonitor term check         # tes langsung semua sumber, exit 1 kalau ada yang gagal
+  ```
+  Chart memakai [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0), disimpan di `cryptomonitor/static/`.
 - **Widget iPhone (Scriptable):** `ios/LP Desk Vital.js` (Morning Card + Catalyst & Signal + IHSG Watch) dan
   `ios/AGY Office.js` (status agent), feed `/api/widget/desk` & `/api/widget/agy`. Panduan: [`ios/README.md`](ios/README.md).
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 
+from cryptomonitor.terminal_ui import TERM_CSS, TERM_JS, TERM_TAB
 from cryptomonitor.wire_ui import (
     ASSET_EXTRA,
     CHART_JS,
@@ -42,7 +43,7 @@ def render_briefing_html(initial_snapshot: dict | None = None, *, static_mode: b
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#FFFFFF">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,">
 <title>The Wire · Holdings &amp; LP Desk</title>
 <style>
@@ -438,6 +439,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
 .del-x:hover {{ color: var(--red); background: var(--red-bg); }}
 .empty-msg {{ font-size: 13.5px; color: var(--ink-3); padding: 10px 4px; }}
 {HUB_CSS}
+{TERM_CSS}
 </style>
 </head>
 <body>
@@ -508,6 +510,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
 </div>
   {TODAY_REST}
 </section>
+<section class="tab hub" id="t-terminal" aria-label="Terminal">{TERM_TAB}</section>
 <section class="tab in-card" id="t-aset" aria-label="aset">
   <!-- 2. Holdings Chart-First Deep Dive (BTC · HYPE · SOL) — No Rp Budgets -->
   <section class="card desk-only" id="sec-holdings">
@@ -786,6 +789,7 @@ function setView(mode) {{
   for (const [id, m] of [['btnViewTabs', 'tabs'], ['btnViewFull', 'full'], ['btnViewCard', 'card']])
     document.getElementById(id).classList.toggle('active', mode === m);
   document.getElementById('navBar').style.display = mode === 'card' ? 'none' : '';
+  if (mode === 'full' && !STATIC_MODE) Term.open();
   if (mode !== 'tabs') markTab(null);
   else route(false);
 }}
@@ -799,12 +803,15 @@ function markTab(key) {{
 }}
 /* #lp membuka tab, #sec-etf membuka tab yang memuat kartu itu. Mode Full Desk tinggal scroll. */
 function route(scroll = true) {{
-  const want = decodeURIComponent(location.hash.slice(1)), full = document.documentElement.getAttribute('data-view') !== 'tabs';
+  let want = decodeURIComponent(location.hash.slice(1)), code = [];
+  if (want.startsWith('go/')) {{ code = want.split('/').slice(1); want = 'terminal'; }}
+  const full = document.documentElement.getAttribute('data-view') !== 'tabs';
   let tab = document.querySelector('.tab[id="' + CSS.escape('t-' + want) + '"]'), card = null;
   if (!tab && want) {{ card = document.getElementById(want); tab = card?.closest('.tab'); }}
   tab = tab || document.getElementById('t-hari-ini');
   const key = tab.id.slice(2);
   if (!full) markTab(key);
+  if (key === 'terminal' || code.length) Term.open(code[0], code[1]);
   if (key === 'sistem' || full) if (!STATIC_MODE) Hub.system();
   if (!scroll) return;
   if (card || full) (card || tab).scrollIntoView({{block: 'start', behavior: 'instant'}});
@@ -1835,6 +1842,7 @@ async function submitSettings() {{
 }}
 
 {HUB_JS}
+{TERM_JS}
 (function init() {{
   const savedTheme = localStorage.getItem('desk_theme') || 'paper';
   document.documentElement.setAttribute('data-theme', savedTheme);
