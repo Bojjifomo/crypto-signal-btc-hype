@@ -52,9 +52,10 @@
 | `cryptomonitor/radar_wire.py` | 1154 | Feed publik The Wire: fetch, cache `radar.db`, snapshot `/api/wire`. | `WireState`, `snapshot`, `desk_data`, `hub` |
 | `cryptomonitor/wire_desk.py` | 566 | Analisa & harness The Wire: pendorong makro, tindakan, bacaan silang, cek kualitas data, probe layanan. | `build_hub`, `drivers`, `actions`, `cross_reads`, `checks`, `probe_services` |
 | `cryptomonitor/wire_ui.py` | 698 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
+| `cryptomonitor/macro.py` | 323 | FED, YLD, CORR: Polymarket + kontrak Fed Funds, kurva US Treasury, korelasi harian. Jaringan & cache lewat `terminal.py`. | `fed`, `yields`, `corr`, `as_text`, `SCREENS` |
 | `cryptomonitor/portfolio.py` | 354 | PORT: wallet Hyperliquid read-only + catatan manual, P&L, risiko, bacaan. Alamat cuma di SQLite lokal. | `build`, `update`, `combine`, `as_text` |
-| `cryptomonitor/terminal.py` | 600 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
-| `cryptomonitor/terminal_ui.py` | 351 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
+| `cryptomonitor/terminal.py` | 617 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
+| `cryptomonitor/terminal_ui.py` | 419 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
 | `cryptomonitor/static/lightweight-charts.js` | 7 | Library chart TradingView 5.4.0 (Apache-2.0), jangan diedit. | – |
 | `cryptomonitor/terminal_bridge.py` | 693 | Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas. | `discover_paths`, `read_all_terminals` |
 
@@ -79,8 +80,9 @@
 | `tests/test_reversal.py` | 266 | Tes lapisan reversal & zona beli (v4). Nggak nyentuh jaringan. | `test_reversal_rules_locked`, `test_indicators_have_no_lookahead`, `test_btc_reversal_score_and_phases`, `test_exhaustion_is_gated_by_drawdown_core`, `test_hype_reversal_score_uses_mayer_and_pe`, `test_entry_zones_and_dca_plan_hype_invalidation`, `test_volume_support_nodes_finds_heavy_shelf`, `test_analyze_reversal_computes_mae_mfe_and_bounce` |
 | `tests/test_signals.py` | 330 | Tes logika sinyal. Nggak ada jaringan. | `test_rules_locked`, `test_v2_drawdown_is_the_core_and_sma_is_ignored`, `test_fear_alone_adds_nothing`, `test_funding_only_confirms_a_drawdown`, `test_etf_combo_band_and_capitulation`, `test_v1_needs_all_three_and_v2_does_not_use_sma`, `test_hype_invalidation_zeros_tranche_only_below_60`, `test_etf_lag_ignores_same_day_print` |
 | `tests/test_radar_wire.py` | 485 | Kontrak feed & route The Wire. | – |
+| `tests/test_macro.py` | 126 | Hitungan FED, YLD, CORR, dan sumber yang mati (offline). | – |
 | `tests/test_portfolio.py` | 166 | Hitungan nilai, P&L, catatan manual, dan keamanan route PORT (offline). | – |
-| `tests/test_terminal.py` | 181 | Hitungan, cache, route, dan CLI tab Terminal (offline). | – |
+| `tests/test_terminal.py` | 182 | Hitungan, cache, route, dan CLI tab Terminal (offline). | – |
 | `tests/test_wire_desk.py` | 211 | Analisa, harness, dan route halaman utama. | – |
 | `tests/fixtures/farside_snippet.html` | 18 | – | – |
 

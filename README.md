@@ -79,6 +79,9 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   Isinya total nilai, P&L, modal rata-rata, jarak likuidasi, dan funding. Modal rata-rata juga muncul di chart aset, kalkulator DCA,
   dan stress test. Semua disimpan di `data/monitor.db` lokal. Halaman ini nggak pakai password, jadi siapa pun yang bisa buka
   port `8800` di jaringan lo bisa lihat angkanya.
+  `FED` peluang keputusan tiap rapat (Polymarket) dicek silang dengan kontrak Fed Funds, `YLD` kurva yield resmi US Treasury plus
+  yield riil, `CORR` korelasi harian kripto, saham, emas, dolar, dan yield, lengkap dengan sumbangan risiko tiap koin di PORT.
+  Bacaannya pakai aturan tetap yang belum di-backtest, dan nggak mengubah aturan DCA v2.
   Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
   ```bash
   python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap

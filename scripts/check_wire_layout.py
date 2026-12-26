@@ -15,7 +15,7 @@ from cryptomonitor import terminal
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
 from cryptomonitor import portfolio
-from tests.fixtures.terminal_feed import WALLET, fake_get
+from tests.fixtures.terminal_feed import WALLET, fake_get, fake_raw
 
 
 def fixture():
@@ -140,7 +140,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""() => {
  const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
@@ -232,6 +232,7 @@ def main():
         tempfile.TemporaryDirectory() as tmp,
         patch.object(w.WireState, "get", return_value=edition),
         patch.object(terminal, "get", fake_get),
+        patch.object(terminal, "raw", fake_raw),
         patch.object(w.WireState, "schedule", return_value=True),
     ):
         state = BriefingState(Path(tmp) / "test.db", load_config())

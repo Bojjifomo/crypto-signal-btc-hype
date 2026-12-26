@@ -1,4 +1,4 @@
-"""Tab Terminal di halaman utama: baris perintah, layar aset, PORT, FUND, OPT, LIQ. Data dari terminal.py dan portfolio.py."""
+"""Tab Terminal di halaman utama: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. Data dari terminal.py, portfolio.py, macro.py."""
 
 TERM_CSS = r"""
 /* --- Terminal --- */
@@ -41,6 +41,16 @@ TERM_CSS = r"""
 .share { display: flex; align-items: center; justify-content: flex-end; gap: 7px; } .share i { height: 8px; border-radius: 3px; background: var(--blue); flex: none; } .share span { min-width: 4ch; }
 #term td small { color: var(--ink-3); } .port-form .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .port-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; } .port-row > span:first-child { min-width: 0; overflow-wrap: anywhere; } .port-row small { color: var(--ink-3); } .port-row .btns { display: flex; gap: 6px; flex: none; }
+.odds { display: flex; gap: 2px; height: 24px; margin: 6px 0 3px; font: 700 12px/24px var(--mono); color: var(--surface); } .odds i { font-style: normal; overflow: hidden; text-align: center; border-radius: 4px; min-width: 3px; }
+.odds .cut { background: var(--green); } .odds .hold { background: var(--ink-3); } .odds .hike { background: var(--red); }
+.meet { padding: 11px 0; border-top: 1px solid var(--border); font-size: 13.5px; } .meet:first-of-type { border-top: 0; } .meet .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; } .meet small { color: var(--ink-3); font-size: 12.5px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 10px; } .key i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; } .key .sq { width: 11px; height: 11px; border: 0; border-radius: 3px; }
+.curve { position: relative; height: 230px; } .curve svg { position: absolute; left: 0; top: 0; width: calc(100% - 52px); height: 100%; overflow: visible; } .curve .ch-y { right: 0; left: auto; } .curve .hit { position: absolute; top: 0; bottom: 0; transform: translateX(-50%); } .curve .hit:hover { background: var(--border); opacity: .45; }
+.curve-x { position: relative; height: 20px; font: 12px var(--mono); color: var(--ink-3); } .curve-x span { position: absolute; transform: translateX(-50%); top: 5px; }
+.cmx { border-collapse: separate; border-spacing: 2px; width: 100%; font: 650 13px var(--mono); } .cmx th { font: 700 12px var(--sans); color: var(--ink-2); padding: 5px 6px; text-align: center; } .cmx tbody th { text-align: left; }
+.cmx td { padding: 0; text-align: center; border-radius: 6px; } .cmx button { font: inherit; color: var(--ink); background: none; border: 0; width: 100%; min-width: 46px; min-height: 38px; cursor: pointer; border-radius: 6px; } .cmx button.weak { color: var(--ink-3); font-weight: 500; } .cmx button[aria-pressed="true"] { outline: 2px solid var(--ink); } .cmx .self { color: var(--ink-3); }
+.cmx tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+@media (max-width: 780px) { .cmx button { min-height: 44px; } }
 .liqbars { display: flex; align-items: center; height: 170px; gap: 3px; } .liqbars div { flex: 1; height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .liqbars span { flex: 1; display: flex; } .liqbars span:first-child { align-items: flex-end; border-bottom: 1px solid var(--ink-3); } .liqbars i { width: 100%; border-radius: 2px; }
 @media (max-width: 600px) { .cmdbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } .cmdbar form { grid-column: 1 / -1; } }
@@ -54,6 +64,7 @@ TERM_TAB = """
       <form id="term-form"><input class="inp" id="term-in" list="term-list" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HYPE, BTC 4h, PORT, OPT ETH, FUND" aria-label="Kode terminal"><datalist id="term-list"></datalist></form>
       <button class="btn" data-go="BTC">BTC</button><button class="btn" data-go="HYPE">HYPE</button><button class="btn" data-go="SOL">SOL</button><button class="btn" data-go="ETH">ETH</button>
       <button class="btn" data-go="PORT" title="Portofolio dan P&amp;L lo">PORT</button><button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
+      <button class="btn" data-go="FED" title="Peluang keputusan The Fed">FED</button><button class="btn" data-go="YLD" title="Yield US Treasury">YLD</button><button class="btn" data-go="CORR" title="Korelasi antar aset">CORR</button>
     </div>
   </section>
   <div id="term" aria-live="off"></div>
@@ -64,9 +75,9 @@ const Term = (() => {
 "use strict";
 const $ = (id) => document.getElementById(id), ok = Number.isFinite;
 const { usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy, forget } = Hub.ui;
-const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX" };
+const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX", FED: "Peluang keputusan The Fed", YLD: "Yield US Treasury", CORR: "Korelasi antar aset" };
 const TFS = ["15m", "1h", "4h", "1d"], TFNAME = { "15m": "15M", "1h": "1J", "4h": "4J", "1d": "1H" };
-let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi", port = null, portAt = 0, span = "month";
+let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi", port = null, portAt = 0, span = "month", pair = ["BTC", "NASDAQ"], win = "90";
 const day = (t) => new Date(t * 1000).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "2-digit" });
 const at = (t) => new Date(t * 1000).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const go = (s) => '<button type="button" class="lnk" data-go="' + esc(s) + '">' + esc(s) + "</button>";
@@ -81,7 +92,7 @@ function parse(text) {
   const s = symbols.find((x) => x.toUpperCase() === a.toUpperCase()); if (!s) return null;
   b = b.toLowerCase(); return { code: s, arg: TFS.includes(b) ? b : "" };
 }
-const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, PORT, FUND, OPT, atau LIQ."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
+const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, PORT, FUND, OPT, LIQ, FED, YLD, atau CORR."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
 
 /* Dipanggil router. Tanpa argumen: buka layar terakhir. */
 function open(code, arg) {
@@ -127,7 +138,7 @@ function draw() {
   age();
   if (d.kind === "asset") return drawAsset();
   dropChart();
-  if (d.kind === "port") portScreen(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else $("term").innerHTML = liq();
+  if (d.kind === "port") portScreen(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else if (d.kind === "fed") $("term").innerHTML = fed(); else if (d.kind === "yld") $("term").innerHTML = yld(); else if (d.kind === "corr") $("term").innerHTML = corr(); else $("term").innerHTML = liq();
 }
 
 /* ---------- Layar aset ---------- */
@@ -224,7 +235,7 @@ async function loadPort() {
 function mine() {
   const p = port, box = $("portstrip"); box.hidden = !p.configured;
   if (p.configured) put("portstrip", head("PORTOFOLIO LO", "blue", '<button type="button" class="lnk" data-go="PORT">Buka PORT →</button>') + (p.wallet_ok === false ? '<p class="warn" style="margin:0 0 10px">Wallet Hyperliquid lagi nggak kebaca, jadi total ini belum termasuk isinya.</p>' : "") + '<div class="stats" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' + sums(p).slice(0, 4).join("") + "</div>" + p.reads.filter((r) => r.tone === "red").map((r) => '<p class="note"><b class="down">' + esc(r.title) + ".</b> " + esc(r.text) + "</p>").join(""));
-  Hub.recalc(); if (d?.kind === "asset" && $("ta-head")) { drawAsset(); }
+  Hub.recalc(); if (d?.kind === "asset" && $("ta-head")) drawAsset(); else if (d?.kind === "corr") draw();
 }
 const sums = (p) => { const fx = Hub.quoteIdr(); return [
   stat("Total nilai", money(p.total), fx ? "Rp " + (p.total * fx).toLocaleString("id-ID", { notation: "compact", maximumFractionDigits: 2 }) : ""),
@@ -332,14 +343,71 @@ function liq() {
     '<div class="grid-2 even" style="align-items:start"><section class="card">' + head("PER ASET", "amber") + table(["Aset", "Long 1j", "Short 1j", "Long 24j", "Short 24j"], d.coins.map((c) => [{ html: go(c.symbol) }, money(c.windows[1].long), money(c.windows[1].short), [money(c.windows[24].long), "down"], [money(c.windows[24].short), "up"]])) + '</section><section class="card">' + head("TERBESAR 24 JAM", "red") + table(["Aset", "Sisi", "Nilai", "Harga", "Waktu"], d.largest.slice(0, 8).map(list)) + "</section></div>";
 }
 
+/* ---------- FED ---------- */
+const readCards = (title, meta = "aturan tetap, belum di-backtest") => (d.reads.length ? '<section class="card">' + head(title, "violet", meta) + '<div class="reads">' + d.reads.map((r) => '<article class="read ' + esc(r.tone) + '"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + "</p></article>").join("") + "</div></section>" : "");
+const copyBtn = '<button type="button" class="btn" data-term="copy">Salin buat agent</button>', bps = (x) => (ok(x) ? (x > 0 ? "+" : "") + n(x, 0) + " bps" : "–"), pc2 = (x) => (ok(x) ? x.toFixed(2) + "%" : "–");
+const wib = (t) => new Date(t * 1000).toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+function fed() {
+  const M = d.meetings, m = M[0], F = d.futures || [], end = M.at(-1), left = m && (m.ts - Date.now() / 1000) / 86400;
+  const what = (b) => (!b ? "Ditahan" : (b > 0 ? "Naik " : "Turun ") + Math.abs(b) + (Math.abs(b) === 50 ? "+" : "") + " bps"), seg = (c, v, t) => '<i class="' + c + '" style="width:' + v.toFixed(1) + '%" title="' + t + " " + n(v, 0) + '%">' + (v >= 9 ? n(v, 0) + "%" : "") + "</i>";
+  return '<section class="card">' + head("THE FED", "blue", copyBtn) + '<div class="stats" style="margin-top:0">' + stat("Target sekarang", ok(d.low) ? d.low.toFixed(2) + "–" + d.high.toFixed(2) + "%" : "–", "efektif " + pc2(d.effr)) +
+    (m ? stat("Rapat berikutnya", day(m.ts), left < 2 ? n(left * 24, 0) + " jam lagi" : n(left, 0) + " hari lagi") + stat("Paling mungkin", what(m.best), n(m.best_pct, 0) + "% peluangnya", m.best > 0 ? "down" : m.best < 0 ? "up" : "") + stat("Berubah seminggu", ok(m.change_1w) ? (m.change_1w > 0 ? "+" : "") + n(m.change_1w, 1) + " poin" : "–", "peluang di atas") : "") +
+    (end ? stat("Bunga sesudah " + day(end.ts), pc2(end.path), "menurut Polymarket") : "") + (F.length ? stat("Kontrak " + F.at(-1).label, pc2(F.at(-1).rate), "rata-rata sebulan") : "") + "</div></section>" + readCards("BACAAN THE FED") +
+    '<div class="grid-2 even" style="align-items:start"><section class="card">' + head("PELUANG TIAP RAPAT", "red", "Polymarket") + (M.length ? '<div class="key"><span><i class="sq" style="background:var(--green)"></i>Turun</span><span><i class="sq" style="background:var(--ink-3)"></i>Tetap</span><span><i class="sq" style="background:var(--red)"></i>Naik</span></div>' + M.map((r) => '<div class="meet"><div class="row"><b>' + esc(wib(r.ts)) + "</b><span>" + esc(what(r.best)) + " " + n(r.best_pct, 0) + '%</span></div><div class="odds">' + seg("cut", r.cut, "Turun") + seg("hold", r.hold, "Tetap") + seg("hike", r.hike, "Naik") + '</div><div class="row"><small>Turun ' + n(r.cut, 0) + "%, tetap " + n(r.hold, 0) + "%, naik " + n(r.hike, 0) + "%</small><small>taruhan " + money(r.volume) + "</small></div></div>").join("") + '<p class="note">Jam ditulis dalam waktu lokal lo. Keputusan keluar jam 14.00 New York.</p>' : down("Data rapat dari Polymarket")) + "</section>" +
+    '<div class="stack"><section class="card">' + head("ARAH SUKU BUNGA", "amber", "kontrak Fed Funds") + (F.length > 1 ? lineChart("fed-path", F.map((x) => ({ v: x.rate, l: x.label })), { h: 170, fmt: pc2, label: "Suku bunga tersirat per bulan" }) + '<p class="note">Rata-rata bunga efektif sebulan yang dipasang pasar, dari ' + esc(F[0].label) + " sampai " + esc(F.at(-1).label) + ".</p>" : down("Kontrak Fed Funds")) + "</section>" +
+    '<section class="card">' + head("DUA PASAR DIBANDINGIN", "green", "beda dalam bps") + table(["Rapat", "Polymkt", "Futures", "Beda"], M.map((r) => [day(r.ts), pc2(r.path), pc2(r.futures), ok(r.path) && ok(r.futures) ? bps((r.path - r.futures) * 100).replace(" bps", "") : "–"])) + '<p class="note">Bunga sesudah rapat. Kolom Futures pakai kontrak Fed Funds bulan sesudah rapat. Beda di bawah 15 bps masih wajar.</p></section></div></div>';
+}
+
+/* ---------- YLD ---------- */
+function curveChart() {
+  const C = d.curve, sets = [["y1", "--blue", "2 5"], ["m1", "--amber", "7 5"], ["now", "--ink", ""]], all = C.flatMap((c) => sets.map(([k]) => c[k])).filter(ok), lo = Math.min(...all) - .08, hi = Math.max(...all) + .08, X = (i) => (i / (C.length - 1)) * 100, Y = (v) => (1 - (v - lo) / (hi - lo)) * 100, at = (i) => "calc((100% - 52px) * " + (i / (C.length - 1)).toFixed(4) + ")";
+  return '<div class="key"><span><i style="color:var(--ink)"></i>Sekarang</span><span><i style="color:var(--amber);border-top-style:dashed"></i>Sebulan lalu</span><span><i style="color:var(--blue);border-top-style:dotted"></i>Setahun lalu</span></div><div class="curve" role="img" aria-label="Kurva yield, angkanya ada di tabel"><svg viewBox="0 0 100 100" preserveAspectRatio="none">' +
+    [0, 1, 2, 3].map((i) => '<line x1="0" x2="100" y1="' + (i * 33.33) + '" y2="' + (i * 33.33) + '" stroke="var(--border)" vector-effect="non-scaling-stroke"/>').join("") + sets.map(([k, c, dash]) => '<polyline fill="none" stroke="var(' + c + ')" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"' + (dash ? ' stroke-dasharray="' + dash + '"' : "") + ' points="' + C.map((r, i) => (ok(r[k]) ? X(i) + "," + Y(r[k]) : "")).filter(Boolean).join(" ") + '"/>').join("") + "</svg>" +
+    [0, 1, 2, 3].map((i) => '<span class="ch-y" style="top:' + (i * 33.33) + '%">' + (hi - (hi - lo) * i / 3).toFixed(2) + "%</span>").join("") + C.map((r, i) => '<span class="hit" style="left:' + at(i) + ";width:" + (80 / C.length) + '%" title="' + r.label + ": sekarang " + pc2(r.now) + ", sebulan lalu " + pc2(r.m1) + ", setahun lalu " + pc2(r.y1) + '"></span>').join("") + '</div><div class="curve-x">' + C.map((r, i) => '<span style="left:' + at(i) + '">' + r.label + "</span>").join("") + "</div>";
+}
+function yld() {
+  const by = (k) => d.curve.find((c) => c.key === k), chg = (c, k) => (c && ok(c[k]) ? (c.now - c[k]) * 100 : NaN), tint = (x) => (x > 0 ? "down" : x < 0 ? "up" : ""), cell = (c, k) => [bps(chg(c, k)).replace(" bps", ""), tint(Math.round(chg(c, k)))], S = d.series, two = by("2 Yr"), ten = by("10 Yr"), bill = by("3 Mo");
+  const L = (id, k, f, lab) => { const r = S.filter((x) => ok(typeof k === "function" ? k(x) : x[k])).map((x) => ({ v: typeof k === "function" ? k(x) : x[k], l: day(x.ts) })); return r.length > 5 ? lineChart(id, r, { h: 105, fmt: f, label: lab }) : down(lab); };
+  const kam = (DATA?.venue_safety?.venues || []).flatMap((v) => v.market || []).find((r) => r.asset === "USDC" && ok(r.supply_apy)), reg = DATA?.bond_regime?.label;
+  return '<section class="card">' + head("YIELD US TREASURY", "blue", copyBtn) + '<div class="stats" style="margin-top:0">' + stat("2 tahun", pc2(two?.now), bps(chg(two, "m1")) + " sebulan") + stat("10 tahun", pc2(ten?.now), bps(chg(ten, "m1")) + " sebulan") + stat("10T dikurangi 2T", bps(d.s2s10), d.s2s10 < 0 ? "kurva terbalik" : "kurva normal", d.s2s10 < 0 ? "down" : "") + stat("Yield riil 10T", pc2(d.real10), "sesudah inflasi") + stat("Perkiraan inflasi 10T", pc2(d.breakeven), "10T dikurangi riil") + stat("T-bill 3 bulan", pc2(bill?.now), kam ? "USDC di Kamino " + pc2(kam.supply_apy) : "patokan kas dolar") + "</div>" +
+    '<p class="note">Penutupan resmi ' + esc(d.date.split("-").reverse().join("/")) + (reg ? ". Status obligasi di desk: " + esc(reg) : "") + "." + (kam && bill ? " USDC di Kamino bayar " + (kam.supply_apy >= bill.now ? "lebih tinggi" : "lebih rendah") + " dari T-bill, selisih " + n(Math.abs(kam.supply_apy - bill.now), 2) + " poin, dengan risiko protokol." : "") + "</p></section>" + readCards("BACAAN YIELD") +
+    '<div class="grid-2 even" style="align-items:start"><div class="stack"><section class="card">' + head("KURVA", "blue", "B = bulan, T = tahun") + curveChart() + '</section><section class="card">' + head("SEMUA TENOR", "amber", "perubahan dalam bps") + table(["Tenor", "Yield", "1 hr", "1 mgg", "1 bln", "1 thn"], d.curve.map((c) => [c.label, pc2(c.now), cell(c, "d1"), cell(c, "w1"), cell(c, "m1"), cell(c, "y1")])) + '<p class="note">Merah berarti yield naik, yang biasanya menekan aset berisiko.</p></section></div>' +
+    '<section class="card">' + head("SETAHUN TERAKHIR", "green") + '<div class="t-sub">Yield 10 tahun <span>' + pc2(ten?.now) + "</span></div>" + L("y-10", "y10", pc2, "Yield 10 tahun") + '<div class="t-sub">Yield 2 tahun <span>' + pc2(two?.now) + "</span></div>" + L("y-2", "y2", pc2, "Yield 2 tahun") + '<div class="t-sub">10T dikurangi 2T <span>' + bps(d.s2s10) + "</span></div>" + L("y-s", (x) => (x.y10 - x.y2) * 100, (x) => n(x, 0) + "bp", "Selisih 10T dan 2T") + '<div class="t-sub">Yield riil 10 tahun <span>' + pc2(d.real10) + "</span></div>" + L("y-r", "real10", pc2, "Yield riil 10 tahun") + "</section></div>";
+}
+
+/* ---------- CORR ---------- */
+const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length, cov = (a, b) => { const x = mean(a), y = mean(b); return a.reduce((s, v, i) => s + (v - x) * (b[i] - y), 0) / a.length; };
+const rho = (a, b) => { const v = cov(a, a) * cov(b, b); return v > 0 ? cov(a, b) / Math.sqrt(v) : NaN; };
+/* Risiko PORT dari return harian yang sama dengan matriks. Bobot minus berarti short. */
+function risk(w) {
+  if (!port?.configured || !(port.total > 0)) return null;
+  const net = {}; port.assets.forEach((a) => (net[a.symbol] = (net[a.symbol] || 0) + a.value)); port.perps.forEach((p) => (net[p.symbol] = (net[p.symbol] || 0) + (p.side === "long" ? 1 : -1) * p.value));
+  const keys = Object.keys(net).filter((k) => ["BTC", "ETH", "SOL", "HYPE"].includes(k) && d.returns[k] && net[k]), gross = Object.values(net).reduce((a, x) => a + Math.abs(x), 0); if (!keys.length || !gross) return null;
+  const R = Object.fromEntries(keys.map((k) => [k, d.returns[k].slice(-w)])), W = Object.fromEntries(keys.map((k) => [k, net[k] / port.total])), P = R[keys[0]].map((_, i) => keys.reduce((a, k) => a + W[k] * R[k][i], 0)), v = cov(P, P), B = d.returns.BTC.slice(-w); if (!(v > 0)) return null;
+  return { vol: Math.sqrt(v * 252), beta: cov(P, B) / cov(B, B), day: Math.sqrt(v), covered: keys.reduce((a, k) => a + Math.abs(net[k]), 0) / gross * 100, parts: keys.map((k) => ({ k, w: W[k] * 100, r: W[k] * cov(R[k], P) / v * 100 })).sort((a, b) => b.r - a.r) };
+}
+function corr() {
+  const N = d.names; if (!d.grid[win]) win = Object.keys(d.grid)[0]; pair = pair.every((x) => N.includes(x)) ? pair : [N[0], N[1]];
+  const G = d.grid[win], w = +win, cut = 1.96 / Math.sqrt(w), [a, b] = pair, r = G[N.indexOf(a)][N.indexOf(b)], f2 = (x) => (ok(x) ? (x < 0 ? "-" : "") + Math.abs(x).toFixed(2) : "–"), k = risk(w);
+  const roll = d.days.map((t, i) => (i < 29 ? null : { v: rho(d.returns[a].slice(i - 29, i + 1), d.returns[b].slice(i - 29, i + 1)), l: t.split("-").reverse().join("/") })).filter((x) => x && ok(x.v));
+  const bg = (v) => "background:color-mix(in srgb, var(" + (v < 0 ? "--red" : "--blue") + ") " + (Math.min(1, Math.abs(v)) * 42).toFixed(0) + "%, transparent)";
+  return '<section class="card">' + head("KORELASI HARIAN", "violet", '<span class="seg">' + Object.keys(d.grid).map((x) => '<button type="button" class="' + (x === win ? "active" : "") + '" data-win="' + x + '">' + x + " hari</button>").join("") + "</span>") + '<div class="key"><span><i class="sq" style="background:var(--blue)"></i>Searah</span><span><i class="sq" style="background:var(--red)"></i>Berlawanan</span><span class="muted">Abu-abu: di bawah ' + cut.toFixed(2) + ", bisa jadi kebetulan</span></div>" +
+    '<div class="tbl-wrap"><table class="cmx"><thead><tr><th></th>' + N.map((x) => "<th>" + x + "</th>").join("") + "</tr></thead><tbody>" + N.map((y, i) => "<tr><th>" + y + "</th>" + N.map((x, j) => (i === j ? '<td class="self">·</td>' : !ok(G[i][j]) ? "<td>–</td>" : '<td style="' + (Math.abs(G[i][j]) < cut ? "" : bg(G[i][j])) + '"><button type="button" class="' + (Math.abs(G[i][j]) < cut ? "weak" : "") + '" data-pair="' + y + "," + x + '" aria-pressed="' + ((y === a && x === b) || (y === b && x === a)) + '" aria-label="' + y + " dan " + x + ": " + f2(G[i][j]) + '">' + f2(G[i][j]) + "</button></td>")).join("") + "</tr>").join("") + "</tbody></table></div>" +
+    '<p class="note">1 = selalu searah, 0 = nggak ada hubungan, -1 = selalu berlawanan. Dihitung dari hari bursa yang sama di semua aset. IHSG tutup lebih dulu dari Amerika, jadi hubungannya cenderung kelihatan lebih kecil. Klik angka buat lihat riwayatnya.' + (d.missing.length ? " Belum kebaca: " + esc(d.missing.join(", ")) + "." : "") + "</p></section>" + readCards("BACAAN KORELASI") +
+    '<div class="grid-2 even" style="align-items:start"><section class="card">' + head(esc(a) + " DAN " + esc(b), "blue", "jendela 30 hari bursa") + '<div class="t-sub">Sekarang <span>' + f2(roll.at(-1)?.v) + "</span></div>" + (roll.length > 5 ? lineChart("cr-" + a + b, roll, { h: 170, fmt: f2, label: "Korelasi " + a + " dan " + b }) : down("Riwayat korelasi")) + '<p class="note">Selama ' + win + " hari bursa: " + f2(r) + ". Korelasi bisa berubah cepat, terutama waktu pasar jatuh.</p></section>" +
+    '<section class="card">' + head("RISIKO PORTOFOLIO LO", "amber", '<button type="button" class="lnk" data-go="PORT">Buka PORT</button>') + (k ? '<div class="stats" style="margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))">' + stat("Goyang setahun", n(k.vol, 0) + "%", "volatilitas") + stat("Hari biasa", "±" + n(k.day, 1) + "%", "sekitar " + money(port.total * k.day / 100)) + stat("BTC turun 10%", pct(-10 * k.beta), "kira-kira efek ke lo") + "</div>" + '<div style="margin-top:12px">' + table(["Aset", "Paparan", "Sumbangan risiko"], k.parts.map((x) => [{ html: go(x.k) }, n(x.w, 0) + "%", n(x.r, 0) + "%"])) + '</div><p class="note">Paparan dihitung dari total portofolio, termasuk perp. Kas dan vault dianggap nggak goyang. Hitungan ini mencakup ' + n(k.covered, 0) + "% paparan lo" + (k.covered < 99 ? ", sisanya koin yang nggak ada di matriks" : "") + ".</p>" : none("Isi PORT dulu. Nanti di sini kelihatan seberapa besar goyangan portofolio lo dan koin mana yang paling nyumbang risiko.")) + "</section></div>";
+}
+
 /* ---------- Kejadian ---------- */
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]"), x = e.target.closest("[data-exp]"), s = e.target.closest("[data-sort]");
+  const w = e.target.closest("[data-win]"), p = e.target.closest("[data-pair]");
+  if (w || p) { const left = document.querySelector("#term .tbl-wrap")?.scrollLeft; if (w) win = w.dataset.win; else pair = p.dataset.pair.split(","); draw(); const box = document.querySelector("#term .tbl-wrap"); if (box) box.scrollLeft = left; return; }
   if (g) go2(g.dataset.go); else if (x) { expiry = +x.dataset.exp; draw(); } else if (s) { sort = s.dataset.sort; draw(); } else if (e.target.closest("[data-term=copy]") && d) copy(d.text);
 });
 $("term-form").onsubmit = (e) => { e.preventDefault(); if (go2($("term-in").value)) { $("term-in").value = ""; $("term-in").blur(); } };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
-if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
+if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ", "FED", "YLD", "CORR").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
 /* Buat palette: ketik kode, langsung ada di urutan pertama. */
 const suggest = (t) => { const c = parse(t); return c ? [[(FUNCS[c.code] ? c.code + " · " + FUNCS[c.code] + (c.arg ? " " + c.arg : "") : c.code + " · layar aset" + (c.arg ? " " + TFNAME[c.arg] : "")), "terminal", () => go2(t)]] : []; };
 /* Zona, berita, dan kapitalisasi datang dari /api/wire, jadi ikut digambar ulang saat itu berubah. */

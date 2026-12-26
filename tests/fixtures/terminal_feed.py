@@ -98,7 +98,40 @@ def _deribit(url):
     return dict(result=out)
 
 
+def _macro(url):
+    now = time.time()
+    if "polymarket" in url:
+        probs = {-50: 0.01, -25: 0.01, 0: 0.1, 25: 0.87, 50: 0.01}
+        names = {-50: "50+ bps decrease", -25: "25 bps decrease", 0: "No change", 25: "25 bps increase", 50: "50+ bps increase"}
+        market = lambda p: [dict(groupItemTitle=names[k], outcomePrices=f'["{v}", "{1 - v}"]', oneWeekPriceChange=0.06) for k, v in p.items()]  # noqa: E731
+        end = lambda days: time.strftime("%Y-%m-%dT03:59:00Z", time.gmtime(now + days * 86400))  # noqa: E731
+        return [dict(endDate=end(80), volume=2e6, markets=market({-50: 0.02, -25: 0.13, 0: 0.6, 25: 0.24, 50: 0.01})), dict(endDate=end(30), volume=2.5e7, markets=market(probs)),
+                dict(endDate=end(-20), volume=9, markets=market(probs)), dict(endDate=end(130), volume=9, markets=market(probs)[:3])]
+    if "newyorkfed" in url:
+        return dict(refRates=[dict(effectiveDate="2026-12-23", percentRate=4.14, targetRateFrom=4.0, targetRateTo=4.25)])
+    if "/ZQ" in url:
+        return dict(chart=dict(result=[dict(meta=dict(regularMarketPrice=95.8 - "FGHJKMNQUVXZ".index(url.split("/ZQ")[1][0]) * 0.02, regularMarketTime=int(now)))]))
+    seed = sum(map(ord, url.split("/chart/")[1].split("?")[0]))
+    days = [d for d in range(int(now // 86400) - 300, int(now // 86400) + 1) if (d + 3) % 7 < 5]
+    px = [100 * math.exp(0.03 * math.sin(d / 17) + 0.012 * math.sin(d * seed)) for d in days]
+    return dict(chart=dict(result=[dict(meta=dict(gmtoffset=-18000), timestamp=[d * 86400 + 52200 for d in days], indicators=dict(quote=[dict(close=px)]))]))
+
+
+def fake_raw(url, body=None):
+    """CSV Treasury: yield naik 0,1 bps per hari, kurva normal."""
+    year, real = int(url.split("daily-treasury-rates.csv/")[1][:4]), "real_yield" in url
+    cols = ["5 YR", "7 YR", "10 YR", "20 YR", "30 YR"] if real else ["1 Mo", "1.5 Month", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr", "7 Yr", "10 Yr", "20 Yr", "30 Yr"]
+    today, rows = int(time.time() // 86400), []
+    for d in range(today - 1, today - 420, -1):
+        t = time.gmtime(d * 86400)
+        if t.tm_year == year and t.tm_wday < 5:
+            rows.append(time.strftime("%m/%d/%Y", t) + "," + ",".join(f"{(2 if real else 4) + i * 0.1 - (today - d) * 0.001:.3f}" for i in range(len(cols))))
+    return ("Date," + ",".join(f'"{c}"' for c in cols) + "\n" + "\n".join(rows)).encode()
+
+
 def fake_get(url, body=None):
+    if any(x in url for x in ("polymarket", "newyorkfed", "finance.yahoo")):
+        return _macro(url)
     if "hyperliquid.xyz" in url:
         return _hl(body)
     if "okx.com" in url:
