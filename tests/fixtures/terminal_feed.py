@@ -3,11 +3,41 @@
 import math
 import time
 
+WALLET = "0x" + "ab" * 20
 COINS = {"BTC": 50000.0, "ETH": 1600.0, "SOL": 60.0, "HYPE": 70.0, "kPEPE": 0.0042, "LONGSYMBOL": 123456.0}
+
+
+def _wallet(body):
+    """Akun unified: 5.000 USDC, 100 HYPE spot, 50 HYPE stake, 0,1 UBTC, satu long SOL dekat likuidasi."""
+    now, kind, dex = int(time.time()), body["type"], body.get("dex")
+    if kind == "userAbstraction":
+        return "unifiedAccount"
+    if kind == "delegatorSummary":
+        return dict(delegated="50.0", undelegated="0.0", totalPendingWithdrawal="0.0", nPendingWithdrawals=0)
+    if kind == "userVaultEquities":
+        return [dict(vaultAddress="0x0", equity="250.0")]
+    if kind == "spotClearinghouseState":
+        rows = [("USDC", 5000, 0), ("HYPE", 100, 5000), ("UBTC", 0.1, 6000), ("ANEH", 7, 0), ("NOL", 0, 0)]
+        return dict(balances=[dict(coin=c, token=i, total=str(q), hold="0.0", entryNtl=str(e)) for i, (c, q, e) in enumerate(rows)])
+    if kind == "portfolio":
+        line = lambda n, step: [[(now - (n - i) * step) * 1000, str(round(400 * math.sin(i / 7) + i * 9, 2))] for i in range(n)]  # noqa: E731
+        part = lambda n, step: dict(accountValueHistory=[[ts, "20750.0"] for ts, _ in line(n, step)], pnlHistory=line(n, step), vlm="0.0")  # noqa: E731
+        return [["day", part(24, 3600)], ["week", part(40, 15000)], ["month", part(60, 43200)], ["allTime", part(90, 400000)], ["perpDay", part(5, 3600)]]
+    pos = [] if dex else [dict(type="oneWay", position=dict(coin="SOL", szi="50.0", entryPx="66.0", positionValue="3000.0", unrealizedPnl="-300.0", returnOnEquity="-0.9",
+                               liquidationPx="54.0", marginUsed="330.0", leverage=dict(type="cross", value=10), cumFunding=dict(allTime="9", sinceOpen="12.5", sinceChange="0")))]
+    return dict(marginSummary=dict(accountValue="330.0" if not dex else "0.0", totalNtlPos="3000.0"), assetPositions=pos, withdrawable="0.0")
 
 
 def _hl(body):
     now, kind = int(time.time()), body["type"]
+    if "user" in body:
+        return _wallet(body)
+    if kind == "perpDexs":
+        return [None, dict(name="xyz")]
+    if kind == "spotMetaAndAssetCtxs":
+        tokens = [dict(name=k, index=i) for i, k in enumerate(["USDC", "HYPE", "UBTC", "PURR"])]
+        pairs = [dict(name=n, tokens=[i, 0], index=i) for i, n in ((1, "@107"), (2, "@142"), (3, "PURR/USDC"))]
+        return [dict(tokens=tokens, universe=pairs), [dict(coin=n, midPx=p, markPx=p) for n, p in (("@107", "70"), ("@142", "50000"), ("PURR/USDC", "0.07"))]]
     if kind == "metaAndAssetCtxs":
         universe = [dict(name=k, maxLeverage=10) for k in COINS] + [dict(name="DEAD", isDelisted=True)]
         ctx = [dict(funding="0.0000125", openInterest=str(1e9 / p), prevDayPx=str(p * 0.97), dayNtlVlm="250000000",

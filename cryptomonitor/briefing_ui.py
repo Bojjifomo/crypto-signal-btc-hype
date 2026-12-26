@@ -673,6 +673,7 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
           Masukkan estimasi nilai posisi dalam USD (tersimpan lokal di browser) untuk menghitung <strong>Beta Efektif &amp; Risiko Double-Beta</strong> (Spot + LP + IHSG) pakai 60H realized beta live:
           <span class="mono" id="betaStrip"></span>
         </div>
+        <button type="button" class="btn hub" style="margin-bottom:10px" onclick="Term.toStress()">Isi spot dari PORT</button>
         <div class="stress-inputs">
           <div class="s-inp"><label for="stBtc">Spot BTC ($)</label><input type="number" id="stBtc" value="30000" step="1000" oninput="calcStress()"></div>
           <div class="s-inp"><label for="stHype">Spot HYPE ($)</label><input type="number" id="stHype" value="10000" step="500" oninput="calcStress()"></div>

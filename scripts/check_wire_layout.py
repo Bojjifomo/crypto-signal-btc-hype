@@ -14,7 +14,8 @@ from cryptomonitor import radar_wire as w
 from cryptomonitor import terminal
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
-from tests.fixtures.terminal_feed import fake_get
+from cryptomonitor import portfolio
+from tests.fixtures.terminal_feed import WALLET, fake_get
 
 
 def fixture():
@@ -110,6 +111,7 @@ def fixture():
         fng=[dict(ts=now, value=64)],
         llama_fees=[dict(name="Protocol", fees_24h=120000)],
         yahoo_tnx=dict(value=4.53, change_pct=1, as_of=now),
+        yahoo_usdidr=dict(value=16500, change_pct=0.1, as_of=now),
         rss_block=[
             dict(source="block", published_at=now, title=t, url=link)
             for t, link in [
@@ -138,7 +140,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""() => {
  const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
@@ -234,6 +236,9 @@ def main():
     ):
         state = BriefingState(Path(tmp) / "test.db", load_config())
         state._snapshot = desk
+        portfolio.update(state.db_path, dict(action="wallet", address=WALLET))
+        portfolio.update(state.db_path, dict(action="buy", symbol="BTC", qty=0.25, price=56000, place="Cold wallet dengan nama yang lumayan panjang"))
+        portfolio.update(state.db_path, dict(action="set", symbol="PEPE", qty=90000000, place="Exchange"))
         with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state)) as server:
             base = f"http://127.0.0.1:{server.server_port}"
             if serve:
