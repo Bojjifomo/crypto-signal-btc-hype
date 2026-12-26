@@ -48,8 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     p_lpp.add_argument("--out", type=Path, default=None, help="Opsional: ekspor poster HTML statis (mis. lp_pulse.html)")
     p_lpp.add_argument("--send-tg", action="store_true", help="Kirim ringkasan LP Pulse ke Telegram")
 
-    p_term = sub.add_parser("term", help="Layar Terminal di shell: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, atau check")
-    p_term.add_argument("code", help="Kode aset (BTC, HYPE, ...), PORT, FUND, OPT, LIQ, atau check buat ngetes semua sumber")
+    p_term = sub.add_parser("term", help="Layar Terminal di shell: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, atau check")
+    p_term.add_argument("code", help="Kode aset (BTC, HYPE, ...), PORT, FUND, OPT, LIQ, FED, YLD, CORR, atau check buat ngetes semua sumber")
     p_term.add_argument("arg", nargs="?", default="", help="Timeframe (15m/1h/4h/1d) atau aset buat OPT")
     p_term.add_argument("--json", action="store_true", help="Keluarkan JSON lengkap buat agent atau skrip")
 
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Sumber data gagal ditarik: {type(exc).__name__}. Cek dengan: python -m cryptomonitor term check", file=sys.stderr)
             return 1
         if not out:
-            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, check", file=sys.stderr)
+            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, check", file=sys.stderr)
             return 2
         print(json.dumps(out, ensure_ascii=False) if args.json else (portfolio if port else terminal).as_text(out))
         return 0

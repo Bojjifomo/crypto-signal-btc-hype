@@ -14,7 +14,7 @@ from cryptomonitor import terminal as t
 from cryptomonitor.__main__ import main
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
-from tests.fixtures.terminal_feed import fake_get
+from tests.fixtures.terminal_feed import fake_get, fake_raw
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +26,7 @@ def feed(monkeypatch):
         return fake_get(url, body)
 
     monkeypatch.setattr(t, "get", get)
+    monkeypatch.setattr(t, "raw", fake_raw)
     monkeypatch.setattr(t, "cache", t.Cache())
     monkeypatch.setattr(t, "_liq", defaultdict(lambda: dict(rows={}, since=None)))
     return calls

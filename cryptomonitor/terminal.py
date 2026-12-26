@@ -36,14 +36,18 @@ STALE_MAX = HOUR
 
 
 # ---------- Jaringan dan cache ----------
-def get(url: str, body: dict | None = None):
+def raw(url: str, body: dict | None = None) -> bytes:
     req = Request(
         url,
         json.dumps(body).encode() if body else None,
         {"User-Agent": "Mozilla/5.0 (compatible; MarketWire/1.0)", "Content-Type": "application/json"},
     )
     with urlopen(req, timeout=8, context=ssl_context()) as r:
-        return json.loads(r.read(24_000_000))
+        return r.read(24_000_000)
+
+
+def get(url: str, body: dict | None = None):
+    return json.loads(raw(url, body))
 
 
 def okx(path: str) -> list:
@@ -535,7 +539,11 @@ def liq_board() -> dict:
 
 def screen(code: str, arg: str = "") -> dict | None:
     """Satu pintu buat halaman, CLI, dan agent. None berarti kodenya nggak dikenal."""
+    from . import macro
+
     c = (code or "").upper()
+    if c in macro.SCREENS:
+        return macro.SCREENS[c]()
     if c == "FUND":
         return dict(kind="fund", ts=int(time.time()), rows=funding())
     if c == "LIQ":
@@ -550,6 +558,10 @@ def screen(code: str, arg: str = "") -> dict | None:
 
 def as_text(d: dict) -> str:
     """Versi teks buat ditempel ke agent atau dibaca di shell."""
+    if d["kind"] in ("fed", "yld", "corr"):
+        from . import macro
+
+        return macro.as_text(d)
     pc = lambda v, k=1: "–" if v is None else f"{v:+.{k}f}%"  # noqa: E731
     when = datetime.fromtimestamp(d["ts"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     day = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%d %b %Y")  # noqa: E731
@@ -579,7 +591,12 @@ def as_text(d: dict) -> str:
 # ---------- Harness ----------
 def check() -> list[dict]:
     """Tes langsung tiap sumber. Dipakai CLI `term check`, bagus dijalankan kalau ada panel kosong."""
+    from . import macro
+
     tests = {
+        "Fed, rapat Polymarket": lambda: len(macro.fed()["meetings"]) > 0, "Fed, kontrak Fed Funds": lambda: len(macro.fed()["futures"] or []) > 3,
+        "Fed, bunga efektif": lambda: 0 <= macro.fed()["effr"] < 15, "Yield Treasury": lambda: len(macro.yields()["curve"]) > 8,
+        "Yield riil Treasury": lambda: macro.yields()["real10"] is not None, "Korelasi harian": lambda: not macro.corr()["missing"],
         "Hyperliquid harga": lambda: {"BTC", "HYPE"} <= perps().keys(), "Hyperliquid candle": lambda: len(candles("BTC", "1h")) > 100,
         "Hyperliquid order book": lambda: book("BTC")["spread_bps"] < 50, "Hyperliquid funding antar bursa": lambda: any(r["binance"] is not None for r in funding()),
         "OKX OI dan rasio": lambda: all(flow("BTC").values()), "OKX likuidasi": lambda: liquidations("HYPE")["count"] >= 0,
