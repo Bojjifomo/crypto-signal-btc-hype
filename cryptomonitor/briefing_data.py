@@ -13,6 +13,8 @@ import os
 import re
 import sqlite3
 import ssl
+import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -2115,17 +2117,60 @@ def _run_cached(
         return {"updated_at": 0, "ok": False, "error": err, "data": None}
 
 
+_CACHE_WRITE = threading.Lock()
+_LAST_TERMINALS: dict[str, dict] = {}
+
+
+def _gaps(name: str, data) -> list[str]:
+    """Bagian yang ditarik tapi ada isinya yang bolong, misalnya satu koin gagal dari empat."""
+    if name == "holdings_deep":
+        return [k for k in ("BTC", "ETH", "SOL", "HYPE") if not (data.get(k) or {}).get("dca_zone_1")]
+    if name == "news":
+        return [k for k, v in data.items() if v.get("error")]
+    if name == "nvda":
+        return [] if data.get("price") else ["harga"]
+    if name == "ihsg":
+        return [] if (data.get("ihsg") or {}).get("price") else ["harga"]
+    return []
+
+
+def _with_db(db_path: Path, fn):
+    conn = connect(db_path)
+    try:
+        return fn(conn)
+    finally:
+        conn.close()
+
+
 def build_briefing_snapshot(
     db_path: Path,
     cfg: dict,
     *,
     force_fast: bool = False,
     force_slow: bool = False,
+    budget: float = 25.0,
+    cached_only: bool = False,
 ) -> dict:
-    """Assemble the complete live JSON snapshot (6-hour refresh cadence by default)."""
+    """Assemble the complete live JSON snapshot (6-hour refresh cadence by default).
+
+    Nggak pernah nunggu lebih lama dari `budget` detik. Bagian yang belum selesai pakai cache lama kalau ada,
+    namanya masuk `pending`, dan hasilnya tetap masuk cache begitu selesai. `cached_only` nggak narik apa pun.
+    """
+    from cryptomonitor import desk_jobs
     from cryptomonitor.briefing_alerts import evaluate_alert_triggers
     from cryptomonitor.briefing_conclusions import synthesize_conclusions
     from cryptomonitor.terminal_bridge import read_all_terminals
+
+    problems: dict[str, str] = {}
+
+    def guard(name, fn, default):
+        """Satu perhitungan yang error nggak boleh ngosongin seluruh halaman."""
+        try:
+            return fn()
+        except Exception as exc:
+            problems[name] = f"{type(exc).__name__}: {exc}"
+            print(f"[briefing] {name}: {problems[name]}", file=sys.stderr, flush=True)
+            return default
 
     conn = connect(db_path)
     try:
@@ -2155,7 +2200,7 @@ def build_briefing_snapshot(
         jobs = {
             "macro": (slow_ttl, force_slow, lambda: fetch_macro_calendar(cfg, tz_offset, tz_label)),
             "earnings": (slow_ttl, force_slow, lambda: fetch_earnings(cfg, custom_tickers or None, tz_offset)),
-            "etf": (slow_ttl, force_slow, lambda: fetch_btc_etf_flows(connect(db_path), cfg)),
+            "etf": (slow_ttl, force_slow, lambda: _with_db(db_path, lambda c: fetch_btc_etf_flows(c, cfg))),
             "regime": (fast_ttl, force_fast, lambda: fetch_market_regime(cfg)),
             "bond_regime": (fast_ttl, force_fast, fetch_bond_regime),
             "venue_safety": (fast_ttl, force_fast, fetch_venue_safety),
@@ -2171,36 +2216,62 @@ def build_briefing_snapshot(
         }
 
         sections: dict[str, dict] = {}
-        to_run: dict[str, tuple] = {}
+        waiting: dict[str, tuple] = {}
         now_s = int(time.time())
+
+        def fetch_and_store(name, fn):
+            data = fn()
+            gaps = _gaps(name, data)
+            old = (waiting.get(name) or (None,))[0]
+            if gaps and old:
+                # Yang bolong ditambal dari tarikan sebelumnya, yang baru tetap dipakai.
+                if gaps == ["harga"]:
+                    data = old["data"] or data
+                else:
+                    data = {**data, **{k: old["data"][k] for k in gaps if (old["data"] or {}).get(k)}}
+            err = f"Belum lengkap: {', '.join(gaps)}" if gaps else ""
+            # Tulis dari sini juga supaya hasil yang telat tetap kepakai di putaran berikutnya.
+            with _CACHE_WRITE:
+                _with_db(db_path, lambda c: _cache_set(c, name, data, ok=not gaps, error=err))
+            return data, err
+
         for name, (ttl, force, fn) in jobs.items():
             cached = _cache_get(conn, name)
-            if cached and not force and (now_s - cached["updated_at"]) < ttl:
+            if cached and cached["ok"] and not force and (now_s - cached["updated_at"]) < ttl:
                 sections[name] = cached
+            elif cached_only:
+                sections[name] = {**cached, "stale": True} if cached else {"updated_at": 0, "ok": False, "error": "", "data": None}
+                problems[name] = "belum ditarik"
             else:
-                to_run[name] = (cached, fn)
+                waiting[name] = (cached, None)
+                waiting[name] = (cached, desk_jobs.start(("desk", str(db_path), name), lambda name=name, fn=fn: fetch_and_store(name, fn)))
 
-        if to_run:
-            with ThreadPoolExecutor(max_workers=16) as ex:
-                futs = {name: ex.submit(fn) for name, (_, fn) in to_run.items()}
-                for name, fut in futs.items():
-                    cached, _ = to_run[name]
-                    try:
-                        data = fut.result()
-                        _cache_set(conn, name, data, ok=True, error="")
-                        sections[name] = {"updated_at": now_s, "ok": True, "error": "", "data": data}
-                    except Exception as exc:
-                        err = f"{type(exc).__name__}: {exc}"
-                        if cached:
-                            sections[name] = {**cached, "stale": True, "error": err}
-                        else:
-                            sections[name] = {"updated_at": 0, "ok": False, "error": err, "data": None}
+        def local_terminals():
+            data = read_all_terminals(settings)
+            _LAST_TERMINALS[str(db_path)] = data
+            return data
+
+        t_job = desk_jobs.start(("terminals", str(db_path)), local_terminals)
+        deadline = time.monotonic() + budget
+        for name, (cached, job) in waiting.items():
+            try:
+                data, err = desk_jobs.result(job, deadline - time.monotonic())
+                sections[name] = {"updated_at": now_s, "ok": not err, "error": err, "data": data}
+                if err:
+                    problems[name] = err
+            except Exception as exc:
+                err = problems[name] = f"{type(exc).__name__}: {exc}"
+                sections[name] = {**cached, "stale": True, "error": err} if cached else {"updated_at": 0, "ok": False, "error": err, "data": None}
 
         moons = next_moon_events(now_utc, tz_offset, tz_label)
         us_session = us_market_session(now_utc, tz_offset, tz_label)
         catalysts = list_catalysts(conn)
-        core = read_core_btc_hype(conn, cfg)
-        terminals = read_all_terminals(settings)
+        core = guard("core", lambda: read_core_btc_hype(conn, cfg), {"available": False})
+        try:
+            terminals = desk_jobs.result(t_job, 1.0 if cached_only else 3.0)
+        except Exception as exc:
+            problems["terminals"] = f"{type(exc).__name__}: {exc}"
+            terminals = {**(_LAST_TERMINALS.get(str(db_path)) or {"connected_count": 0}), "error": problems["terminals"]}
         news_data = sections["news"].get("data") or {}
         deep_data = sections["holdings_deep"].get("data") or {}
         ihsg_data = sections["ihsg"].get("data") or {}
@@ -2215,7 +2286,7 @@ def build_briefing_snapshot(
             if idr_px:
                 reg_d["usdidr"] = round(float(idr_px), 0)
 
-        holdings = _merge_holdings(
+        holdings = guard("holdings", lambda: _merge_holdings(
             core,
             deep_data,
             sections["regime"].get("data"),
@@ -2223,7 +2294,7 @@ def build_briefing_snapshot(
             sections["etf"].get("data"),
             news_data,
             cfg,
-        )
+        ), {})
 
         # Enrich NVDA with news & RH Chain stock-token pool cross-check
         nvda = dict(sections["nvda"].get("data") or {})
@@ -2244,65 +2315,66 @@ def build_briefing_snapshot(
             for pool in ((sections[pk].get("data") or {}).get("pools") or []):
                 pool["fault_lp_url"] = f"{fault_base}/?ca={pool.get('base_ca') or pool.get('address')}&chain={ck}"
 
-        # Build concise RunnerXBT-style one-line footer digest
-        digest_parts: list[str] = []
-        if moons and moons[0].get("in_week"):
-            digest_parts.append(moons[0]["label"])
-        macro_d = sections["macro"].get("data") or {}
-        red_days: list[str] = []
-        for ev in (macro_d.get("red") or []):
-            t = ev["title"]
-            short_t = "FOMC" if ("Federal Funds" in t or "FOMC" in t) else ("CPI" if "CPI" in t else ("NFP" if "Non-Farm" in t else ("PCE" if "PCE" in t else t.split()[0])))
-            tok = f"{short_t} {ev['day_short'].split()[0]}"
-            if tok not in red_days:
-                red_days.append(tok)
-        digest_parts.extend(red_days[:3])
+        def digest() -> str:
+            # Build concise RunnerXBT-style one-line footer digest
+            digest_parts: list[str] = []
+            if moons and moons[0].get("in_week"):
+                digest_parts.append(moons[0]["label"])
+            macro_d = sections["macro"].get("data") or {}
+            red_days: list[str] = []
+            for ev in (macro_d.get("red") or []):
+                t = ev["title"]
+                short_t = "FOMC" if ("Federal Funds" in t or "FOMC" in t) else ("CPI" if "CPI" in t else ("NFP" if "Non-Farm" in t else ("PCE" if "PCE" in t else t.split()[0])))
+                tok = f"{short_t} {ev['day_short'].split()[0]}"
+                if tok not in red_days:
+                    red_days.append(tok)
+            digest_parts.extend(red_days[:3])
 
-        earn_d = sections["earnings"].get("data") or {}
-        for er in (earn_d.get("this_week") or [])[:2]:
-            digest_parts.append(f"{er['symbol']} {er['when_label'].split()[0]}")
+            earn_d = sections["earnings"].get("data") or {}
+            for er in (earn_d.get("this_week") or [])[:2]:
+                digest_parts.append(f"{er['symbol']} {er['when_label'].split()[0]}")
 
-        if nvda.get("price"):
-            digest_parts.append(f"NVDA ${nvda['price']:.0f} ({nvda.get('change_24h', 0):+.1f}%)")
+            if nvda.get("price"):
+                digest_parts.append(f"NVDA ${nvda['price']:.0f} ({nvda.get('change_24h', 0):+.1f}%)")
 
-        ihsg_idx = ihsg_data.get("ihsg") or {}
-        if ihsg_idx.get("price"):
-            rd = ihsg_data.get("readiness") or {}
-            digest_parts.append(f"IHSG {ihsg_idx['price']:,.0f} ({rd.get('score', 0)}/5)")
+            ihsg_idx = ihsg_data.get("ihsg") or {}
+            if ihsg_idx.get("price"):
+                rd = ihsg_data.get("readiness") or {}
+                digest_parts.append(f"IHSG {ihsg_idx['price']:,.0f} ({rd.get('score', 0)}/5)")
 
-        if bond_regime.get("us10y") is not None:
-            digest_parts.append(f"US10Y {float(bond_regime['us10y']):.2f}%")
+            if bond_regime.get("us10y") is not None:
+                digest_parts.append(f"US10Y {float(bond_regime['us10y']):.2f}%")
 
-        etf_d = sections["etf"].get("data") or {}
-        if etf_d.get("week_total_m") is not None:
-            v = etf_d["week_total_m"]
-            sign = "+" if v > 0 else ""
-            digest_parts.append(f"ETF {sign}{v:,.1f}M")
+            etf_d = sections["etf"].get("data") or {}
+            if etf_d.get("week_total_m") is not None:
+                v = etf_d["week_total_m"]
+                sign = "+" if v > 0 else ""
+                digest_parts.append(f"ETF {sign}{v:,.1f}M")
 
-        chains_d = sections["chains"].get("data") or []
-        for ch in chains_d:
-            if ch["key"] == "rh":
-                digest_parts.append(f"RH {ch['vol_tvl']:.2f}x")
-            elif ch["key"] == "elysium":
-                digest_parts.append(f"ELY {ch['vol_tvl']:.2f}x")
-            elif ch["key"] == "solana" and ch.get("vol_chg_7d") is not None:
-                digest_parts.append(f"SOL {ch['vol_chg_7d']:+.0f}% 7d")
+            chains_d = sections["chains"].get("data") or []
+            for ch in chains_d:
+                if ch["key"] == "rh":
+                    digest_parts.append(f"RH {ch['vol_tvl']:.2f}x")
+                elif ch["key"] == "elysium":
+                    digest_parts.append(f"ELY {ch['vol_tvl']:.2f}x")
+                elif ch["key"] == "solana" and ch.get("vol_chg_7d") is not None:
+                    digest_parts.append(f"SOL {ch['vol_chg_7d']:+.0f}% 7d")
+            return " · ".join(digest_parts)
 
         priced_in = {
-            "BTC": compute_priced_in_meter("BTC", holdings.get("BTC")),
-            "HYPE": compute_priced_in_meter("HYPE", holdings.get("HYPE")),
-            "SOL": compute_priced_in_meter("SOL", holdings.get("SOL")),
-            "NVDA": compute_priced_in_meter("NVDA", nvda),
-            "IHSG": compute_priced_in_meter("IHSG", ihsg_idx),
+            sym: guard(f"priced_in {sym}", lambda sym=sym, d=d: compute_priced_in_meter(sym, d), {})
+            for sym, d in (*((k, holdings.get(k)) for k in ("BTC", "HYPE", "SOL")), ("NVDA", nvda), ("IHSG", ihsg_data.get("ihsg") or {}))
         }
 
         bottom_outliers = {
-            sym: evaluate_bottom_outlier(sym, holdings.get(sym))
+            sym: guard(f"outlier {sym}", lambda sym=sym: evaluate_bottom_outlier(sym, holdings.get(sym)), {})
             for sym in ("BTC", "HYPE", "SOL")
         }
 
         snapshot = {
-            "generated_at": now_s,
+            # Umur data, bukan umur halaman: cache yang dibaca ulang nggak jadi baru.
+            "generated_at": max((x["updated_at"] for x in sections.values()), default=0) or now_s,
+            "built_at": now_s,
             "generated_local": now_local.strftime(f"%a %d %b %Y · %H:%M {tz_label}"),
             "next_refresh_at": now_s + fast_ttl,
             "refresh_hours": round(fast_ttl / 3600.0, 1),
@@ -2347,11 +2419,13 @@ def build_briefing_snapshot(
             "terminals": terminals,
             "bridges": terminals,
             "sections": sections,
-            "footer_digest": " · ".join(digest_parts),
+            "footer_digest": guard("digest", digest, ""),
         }
-        snapshot["volatility_triage"] = evaluate_volatility_triage(snapshot)
-        snapshot["alerts"] = evaluate_alert_triggers(snapshot)
-        snapshot["conclusions"] = synthesize_conclusions(snapshot)
+        snapshot["volatility_triage"] = guard("triage", lambda: evaluate_volatility_triage(snapshot), {})
+        snapshot["alerts"] = guard("alerts", lambda: evaluate_alert_triggers(snapshot), [])
+        snapshot["conclusions"] = guard("conclusions", lambda: synthesize_conclusions(snapshot), {})
+        snapshot["problems"] = problems
+        snapshot["pending"] = sorted(k for k in problems if k in sections or k == "terminals")
         return snapshot
     finally:
         conn.close()

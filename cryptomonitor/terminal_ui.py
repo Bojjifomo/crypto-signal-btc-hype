@@ -83,7 +83,7 @@ const at = (t) => new Date(t * 1000).toLocaleString("id-ID", { day: "numeric", m
 const go = (s) => '<button type="button" class="lnk" data-go="' + esc(s) + '">' + esc(s) + "</button>";
 const stat = (k, v, note = "", c = "") => '<div class="stat"><span>' + esc(k) + '</span><b class="' + c + '">' + esc(v) + "</b><small>" + esc(note) + "</small></div>";
 const down = (what) => none(what + " lagi nggak kebaca. Dicoba lagi otomatis.");
-const api = async (path) => { const r = await fetch("/api/term/" + path, { cache: "no-store" }); if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || "gagal"); return r.json(); };
+const api = async (path) => { const r = await grab("/api/term/" + path, {}, path.startsWith("tick") ? 10000 : 45000); if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || "gagal"); return r.json(); };
 
 /* "BTC 4h", "opt eth", "$HYPE" jadi {code, arg}. Null kalau kodenya nggak ada. */
 function parse(text) {
@@ -105,7 +105,7 @@ function open(code, arg) {
   $("term").setAttribute("aria-busy", "true"); full();
 }
 async function full() {
-  const t = ++seq, c = cur; clearTimeout(timer);
+  const t = ++seq, c = cur; clearTimeout(timer); if (d && Date.now() / 1000 - d.ts > 90) $("term-age").textContent = "memperbarui…";
   try {
     const x = await api("screen?code=" + encodeURIComponent(c.code) + "&arg=" + encodeURIComponent(c.arg)); if (t !== seq) return;
     d = x; fullAt = Date.now(); if (x.kind === "port") { port = x; portAt = fullAt; mine(); } else loadPort(); draw();
@@ -150,7 +150,7 @@ function drawAsset() {
   const m = d.market, s = d.stats, v = d.venues, o = d.options, h = Hub.holding(d.symbol), f = d.flow || {};
   put("ta-reads", head("BACAAN PASAR", "violet", '<button class="btn" type="button" data-term="copy">Salin buat agent</button>') + (d.reads.length ? '<div class="reads">' + d.reads.map((r) => '<article class="read ' + esc(r.tone) + '"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + "</p></article>").join("") + "</div>" : none("Belum ada yang menonjol dari posisi pasar.")) +
     '<p class="note">Aturan tetap dari funding, OI, opsi, dan likuidasi. Belum di-backtest, dan nggak mengubah aturan DCA v2.</p>');
-  put("ta-deriv", head("FUNDING", "blue", "disetahunkan") + (v ? '<div class="t-sub"><span style="font-family:inherit">Perkiraan berikutnya</span></div>' + [["Hyperliquid", v.hl], ["Binance", v.binance], ["Bybit", v.bybit]].map(([k, x]) => '<div class="kv"><span>' + k + '</span><strong class="' + (x > 25 ? "down" : x < 0 ? "up" : "") + '">' + pct(x) + "</strong></div>").join("") : "") +
+  put("ta-deriv", head("FUNDING", "blue", "disetahunkan") + (v ? '<div class="t-sub"><span style="font-family:inherit">Perkiraan berikutnya</span></div>' + [["Hyperliquid", v.hl], ["Binance", v.binance], ["Bybit", v.bybit]].filter(([, x]) => ok(x)).map(([k, x]) => '<div class="kv"><span>' + k + '</span><strong class="' + (x > 25 ? "down" : x < 0 ? "up" : "") + '">' + pct(x) + "</strong></div>").join("") + (ok(v.binance) || ok(v.bybit) ? "" : '<p class="note">Funding Binance dan Bybit buat ' + esc(d.symbol) + " nggak tersedia dari Hyperliquid.</p>") : "") +
     '<div class="t-sub">Hyperliquid 7 hari</div>' + (d.funding_history?.length ? lineChart("tf-" + d.symbol, d.funding_history.map((r) => ({ v: r.value, l: at(r.ts) })), { h: 120, fmt: (x) => pct(x), label: "Funding 7 hari" }) : down("Riwayat funding")) +
     '<p class="note">Plus: long bayar short. Minus: short bayar long.</p>');
   put("ta-flow", head("POSISI DAN ALIRAN", "amber", "OKX, 7 hari") + (d.flow ? '<div class="t-sub">Open interest <span class="' + sign(s.oi_24h_pct) + '">' + pct(s.oi_24h_pct) + " 24 jam</span></div>" + lineChart("to-" + d.symbol, (f.oi || []).map((r) => ({ v: r.oi, l: at(r.ts) })), { h: 92, fmt: money, label: "OI OKX" }) +
@@ -280,7 +280,7 @@ function formState() {
 }
 async function send(body) {
   try {
-    const r = await fetch("/api/term/port", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), x = await r.json();
+    const r = await grab("/api/term/port", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), x = await r.json();
     Hub.toast(r.ok ? x.message : x.message || "Gagal nyimpen. Coba lagi."); if (r.ok) { portAt = 0; if (d?.kind === "port") await full(); } return r.ok;
   } catch { Hub.toast("Server nggak kejangkau, belum kesimpan."); return false; }
 }

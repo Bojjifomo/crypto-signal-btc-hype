@@ -47,6 +47,7 @@ html[data-view="card"] .tab:not(.in-card), html[data-view="card"] .hub, html[dat
 .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 html[data-view="card"] #execGrid, html[data-static] #execGrid { grid-template-columns: minmax(0, 1fr); }
 html[data-static] #btnViewTabs, html[data-static] [data-tab="berita"], html[data-static] [data-tab="sistem"] { display: none; }
+#t-sistem .grid-2, #t-berita .grid-2 { align-items: start; }
 @media (max-width: 920px) { .grid-2, .grid-2.even { grid-template-columns: minmax(0, 1fr); } }
 .card-meta .badge { white-space: normal; }
 .etf-cell::after { right: 0 !important; }
@@ -403,6 +404,8 @@ function series(sym) {
   return pts(data?.charts?.[sym]);
 }
 
+const PART = { macro: "kalender Forex Factory", earnings: "earnings", etf: "arus ETF", regime: "pasar kripto", bond_regime: "yield", venue_safety: "tempat simpan dana", airdrop_radar: "airdrop", holdings_deep: "zona DCA", nvda: "NVDA", ihsg: "IHSG", news: "berita per aset", chains: "data chain", pools_rh: "pool RH", pools_elysium: "pool Elysium", pools_solana: "pool Meteora", terminals: "data lokal Mac mini" };
+
 /* ---------- Hari Ini ---------- */
 const SEV = { critical: ["CEK SEKARANG", "red"], warning: ["PERHATIAN", "amber"], info: ["INFO", "blue"] };
 const STANCE = { defensive: "red", cautious: "amber", neutral: "neutral", constructive: "green", risk_on: "green", unknown: "neutral" };
@@ -432,7 +435,9 @@ function render(x) {
   data = x;
   const h = x.hub, d = x.desk, s = h.stance;
   $("notice").textContent = x.status === "unavailable" ? "Semua feed gagal ditarik. Cek koneksi, detailnya ada di Sistem."
-    : !h.ready ? "Data desk masih disiapkan, biasanya kurang dari satu menit. Harga dan berita jalan duluan." : "";
+    : DESK_ERR ? "Data desk gagal diambil (" + DESK_ERR + "). Dicoba lagi otomatis, harga dan berita tetap jalan."
+    : !h.ready && !DATA.generated_at ? "Data desk masih disiapkan, biasanya kurang dari satu menit. Harga dan berita jalan duluan."
+    : DATA.pending?.length ? "Belum kebaca: " + DATA.pending.map((k) => PART[k] || k).join(", ") + ". Dicoba lagi otomatis, sisanya sudah tampil." : "";
   put("tape", ["BTC", "HYPE", "SOL", "TNX", "DXY", "USDIDR", "IHSG", "FNG"].map((k) => {
     const q = x.tape[k], name = { TNX: "Yield US 10Y", DXY: "Dolar (DXY)", USDIDR: "USD/IDR", FNG: "Fear & Greed" }[k] || k, coin = ["BTC", "HYPE", "SOL"].includes(k);
     const v = !q ? "–" : coin ? usd(q.value) : n(q.value, k === "IHSG" || k === "USDIDR" ? 0 : 2) + (k === "TNX" ? "%" : "");
@@ -448,7 +453,7 @@ function render(x) {
   put("actionsCard", head("YANG PERLU LO CEK", h.actions.some((a) => a.severity === "critical") ? "red" : "amber", h.actions.length ? h.actions.length + " hal, paling penting duluan" : "") + (h.actions.length ? '<div class="acts">' + h.actions.map((a) => {
     const [label, tone] = SEV[a.severity] || SEV.info, go = goTo(a);
     return '<article class="act ' + esc(a.severity) + '"><div>' + badge(label, tone) + "</div><h3>" + esc(a.title) + "</h3><p>" + esc(a.why) + "</p>" + (a.do ? '<p class="do">' + esc(a.do) + "</p>" : "") + (a.note ? "<p>" + esc(a.note) + "</p>" : "") + (go ? '<div class="foot"><a class="btn" href="#' + go[0] + '">' + go[1] + " →</a></div>" : "") + "</article>";
-  }).join("") + "</div>" : none("Nggak ada yang butuh perhatian sekarang.")));
+  }).join("") + "</div>" : h.ready ? none("Nggak ada yang butuh perhatian sekarang.") : lack("Yang perlu dicek")));
   put("drivers", head("NERACA MAKRO", "blue", badge(s.label.toUpperCase() + " · " + (s.score > 0 ? "+" : "") + s.score, STANCE[s.key])) + '<div class="exec-headline" style="margin-bottom:10px">' + esc(s.headline) + "</div>" + h.drivers.map((r) =>
     '<div class="driver"><div><b>' + esc(r.name) + "</b><small>" + esc(r.read) + "</small></div><strong>" + esc(r.value) + '</strong><div class="gauge" role="img" aria-label="' +
     (r.dir == null ? "Belum ada data" : r.dir < 0 ? "Menekan" : r.dir > 0 ? "Mendukung" : "Netral") + '">' + (r.dir ? '<i class="' + (r.dir < 0 ? "neg" : "pos") + '"></i>' : "") + "</div></div>").join("") +
@@ -457,16 +462,16 @@ function render(x) {
     const c = DATA?.conclusions?.coins?.[r.symbol], line = series(r.symbol), m = multText(r);
     return '<a class="mini" href="' + (r.symbol === "NVDA" ? "#aset" : "#go/" + esc(r.symbol)) + '"><div class="row top"><span class="hold-sym">' + esc(r.symbol) + "</span>" + (m ? badge(m, r.invalidated ? "red" : "green") : "") + '</div><div class="row"><span class="hold-px">' + usd(r.price) + '</span><span class="mono ' + sign(r.change_24h) + '" style="font-size:13px;font-weight:700">' + pct(r.change_24h) + "</span></div>" +
       (line.length > 4 ? lineChart("mn-" + r.symbol, line, { h: 92, bare: true, zones: zonesOf(r), fmt: usd, label: r.symbol + " 90 hari" }) : "") +
-      '<div class="where"><b>' + esc(r.where) + "</b>" + (r.zones[0] ? "<br>Zona 1: " + usd(r.zones[0].low) + "–" + usd(r.zones[0].high) : "") + "</div>" + (c?.badge ? "<div>" + badge(c.badge, ["green", "red", "amber", "blue"].includes(c.tone) ? c.tone : "neutral") + "</div>" : "") + "</a>";
-  }).join("") + "</div>" : none("Menunggu data desk.")));
+      '<div class="where"><b>' + esc(r.where) + "</b>" + (r.zones[0] ? "<br>Zona 1: " + usd(r.zones[0].low) + "–" + usd(r.zones[0].high) : "<br>Zona DCA belum kebaca, dicoba lagi otomatis") + "</div>" + (c?.badge ? "<div>" + badge(c.badge, ["green", "red", "amber", "blue"].includes(c.tone) ? c.tone : "neutral") + "</div>" : "") + "</a>";
+  }).join("") + "</div>" : lack("Posisi", "holdings_deep")));
   put("reads", head("ANALISA GABUNGAN", "violet", "dari beberapa sinyal sekaligus") + (h.reads.length ? '<div class="reads">' + h.reads.map((r) =>
-    '<article class="read"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + '</p><div class="tags">' + r.basis.map((b) => badge(b)).join("") + "</div></article>").join("") + "</div>" : none("Belum ada kombinasi sinyal yang menonjol.")));
+    '<article class="read"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + '</p><div class="tags">' + r.basis.map((b) => badge(b)).join("") + "</div></article>").join("") + "</div>" : (h.ready ? none("Belum ada kombinasi sinyal yang menonjol.") : lack("Analisa"))));
   put("topnews", head("BERITA BUAT LO", "red", '<a class="more" href="#berita">Semua berita →</a>') + (mine().slice(0, 5).map(story).join("") || none("Belum ada berita yang nyentuh posisi lo.")));
   put("agenda", head("AGENDA", "amber", '<button class="btn" type="button" onclick="openModal(\'catModal\')">+ Tambah</button>') + (h.agenda.map((e) => '<div class="story"><span class="t">' + esc(e.title) + '</span><div class="meta"><span>' + esc(e.when) + "</span>" + badge(e.impact.toUpperCase(), e.impact === "High" ? "red" : "amber") + "<span>Perkiraan " + esc(e.forecast || "–") + ", sebelumnya " + esc(e.previous || "–") + "</span></div>" +
     (e.above ? '<details class="fold"><summary>Skenario</summary><p class="note">Di atas perkiraan: ' + esc(e.above) + '</p><p class="note">Di bawah: ' + esc(e.below) + "</p></details>" : "") + "</div>").join("") +
-    d.catalysts.map((c) => '<div class="story"><span class="t">' + esc(c.title) + '</span><div class="meta"><span>' + esc(c.when) + (c.detail ? ". " + esc(c.detail) : "") + "</span></div></div>").join("") || none("Nggak ada event USD penting yang tersisa minggu ini.")));
+    d.catalysts.map((c) => '<div class="story"><span class="t">' + esc(c.title) + '</span><div class="meta"><span>' + esc(c.when) + (c.detail ? ". " + esc(c.detail) : "") + "</span></div></div>").join("") || lack("Agenda", "macro", "Nggak ada event USD penting yang tersisa minggu ini.")));
 
-  put("places", head("TEMPAT SIMPAN DANA", h.venues.some((v) => v.severity === "CRITICAL") ? "red" : h.venues.some((v) => v.severity === "WARNING") ? "amber" : "green", '<a class="more" href="#sec-venue-safety">Detail →</a>') + (h.venues.map((v) => '<div class="kv"><span>' + esc(v.name) + (v.headline_only ? "<br><small>dari headline, TVL normal</small>" : "") + "</span>" + badge(v.status, { CRITICAL: "red", WARNING: "amber" }[v.severity] || "green") + "</div>").join("") + (h.usdc ? kv("Peg USDC", "$" + n(h.usdc, 4)) : "") || none("Menunggu data venue.")));
+  put("places", head("TEMPAT SIMPAN DANA", h.venues.some((v) => v.severity === "CRITICAL") ? "red" : !h.venues.length || h.venues.some((v) => v.severity === "WARNING") ? "amber" : "green", '<a class="more" href="#sec-venue-safety">Detail →</a>') + (h.venues.map((v) => '<div class="kv"><span>' + esc(v.name) + (v.headline_only ? "<br><small>dari headline, TVL normal</small>" : "") + "</span>" + badge(v.status, { CRITICAL: "red", WARNING: "amber" }[v.severity] || "green") + "</div>").join("") + (h.usdc ? kv("Peg USDC", "$" + n(h.usdc, 4)) : "") || lack("Data venue", "venue_safety")));
 
   /* Aset */
   const cols = ["Perp", "Harga", "24 jam", "OI", "Funding"], ps = x.derivatives.perps;
@@ -491,14 +496,14 @@ function render(x) {
 
   /* LP */
   const lp = h.lp;
-  put("lpcall", head("KEPUTUSAN RANGE LP", "green", lp.range ? badge(lp.range.toUpperCase(), lp.macro?.startsWith("WIDEN") ? "amber" : "green") : "") + '<div class="exec-headline">' + esc(!lp.range ? "Menunggu data bond regime." : lp.conflict ? "Pakai " + lp.range.toLowerCase() + ". Volatilitas SOL lagi tenang, tapi bond regime stres, jadi yang dipakai yang lebih aman." : "Pakai " + lp.range.toLowerCase() + ", ikut bond regime: " + (d.bond.regime || "–") + ".") + '</div><a class="btn" href="#tools">Uji range di Tools →</a>');
+  put("lpcall", head("KEPUTUSAN RANGE LP", "green", lp.range ? badge(lp.range.toUpperCase(), lp.macro?.startsWith("WIDEN") ? "amber" : "green") : "") + (!lp.range ? lack("Keputusan range", "bond_regime") : "") + '<div class="exec-headline">' + esc(!lp.range ? "" : lp.conflict ? "Pakai " + lp.range.toLowerCase() + ". Volatilitas SOL lagi tenang, tapi bond regime stres, jadi yang dipakai yang lebih aman." : "Pakai " + lp.range.toLowerCase() + ", ikut bond regime: " + (d.bond.regime || "–") + ".") + '</div><a class="btn" href="#tools">Uji range di Tools →</a>');
   put("hacks", head("INSIDEN KEAMANAN", "red", "120 hari, terbesar dulu") + (x.flows.hacks.length ? table(["Protokol", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [r.name, [money(r.amount_usd), "down"], day(r.ts)])) : none("Datanya belum ada.")));
   put("fees", head("FEE TERBESAR 24 JAM", "green") + (x.flows.fees.length ? table(["Protokol", "Fee", "7 hari"], x.flows.fees.slice(0, 8).map((r) => [r.name, money(r.fees_24h), [pct(r.change_7d_pct), sign(r.change_7d_pct)]])) : none("Datanya belum ada.")));
 
   /* Berita & sistem */
   put("predictions", head("PALING RAMAI DI POLYMARKET", "violet", "volume 24 jam") + (x.predictions.events.slice(0, 8).map((e) => '<div class="story">' + link(e.url, e.title, "") + '<div class="meta"><span>' + money(e.volume_24h) + "</span></div></div>").join("") || none("Datanya belum ada.")));
   const cn = [...["BTC", "HYPE", "SOL"].map((k) => [k, DATA?.holdings?.[k]?.news]), ["NVDA", DATA?.nvda?.news]].filter(([, v]) => v?.items?.length);
-  put("coinnews", head("SENTIMEN PER ASET", "green") + (cn.map(([k, v]) => '<div class="kv"><span><b style="color:var(--ink)">' + k + "</b> · " + v.items.length + " judul</span>" + badge(v.sentiment_label || "NEUTRAL", ["green", "red", "amber", "blue"].includes(v.sentiment_tone) ? v.sentiment_tone : "neutral") + "</div>").join("") || none("Menunggu data desk.")));
+  put("coinnews", head("SENTIMEN PER ASET", "green") + (cn.map(([k, v]) => '<div class="kv"><span><b style="color:var(--ink)">' + k + "</b> · " + v.items.length + " judul</span>" + badge(v.sentiment_label || "NEUTRAL", ["green", "red", "amber", "blue"].includes(v.sentiment_tone) ? v.sentiment_tone : "neutral") + "</div>").join("") || lack("Sentimen per aset", "news")));
   const ST = { ok: ["AMAN", "green"], warn: ["CEK", "amber"], fail: ["GAGAL", "red"], off: ["MATI", "neutral"] };
   put("checks", head("KUALITAS DATA", "green", x.health.live + "/" + x.health.total + " feed live") + h.checks.map((c) => { const [t, tone] = ST[c.status] || [c.status, "neutral"]; return '<div class="chk"><div>' + badge(t, tone) + "</div><div><b>" + esc(c.name) + "</b><br><small>" + esc(c.detail) + (c.fix ? "<br>" + esc(c.fix) : "") + "</small></div></div>"; }).join(""));
   put("sources", '<details class="fold"><summary>Rincian ' + x.health.total + " feed</summary>" + table(["Feed", "Status", "Umur"], Object.entries(x.health.sources).map(([k, v]) => [k, [v.status === "live" ? "live" : (v.status === "stale" ? "lama" : "mati") + (v.error ? " (" + v.error + ")" : ""), v.status === "live" ? "up" : "warn"], v.age_s == null ? "–" : Math.floor(v.age_s / 60) + " menit"])) + "</details>");
@@ -622,9 +627,9 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); } catch {
     /* http lewat Tailscale bukan secure context, jadi clipboard API nggak ada. */
     const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(t); t.select();
-    const done = document.execCommand("copy"); t.remove(); if (!done) return toast("Browser menolak akses clipboard");
+    const done = document.execCommand("copy"); t.remove(); if (!done) { toast("Browser menolak akses clipboard"); return false; }
   }
-  toast("Tersalin");
+  toast("Tersalin"); return true;
 }
 const run = { context: () => data ? copy(plain(data, true)) : toast("Data belum siap"), digest: () => data ? copy(plain(data, false)) : toast("Data belum siap") };
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) run[b.dataset.do]?.(); });
@@ -663,15 +668,15 @@ document.addEventListener("keydown", (e) => {
 /* ---------- Sistem ---------- */
 async function system() {
   try {
-    const list = (await (await fetch("/api/wire/services", { cache: "no-store" })).json()).services;
+    const list = (await (await grab("/api/wire/services", {}, 15000)).json()).services;
     put("services", list.map((s) => '<div class="svc"><span><b>' + esc(s.name) + "</b><br><small>" + esc(s.role) + ", port " + esc(s.port) + "</small></span>" + (s.up ? '<a class="btn" target="_blank" rel="noopener" href="http://' + esc(location.hostname) + ":" + esc(s.port) + '">Buka →</a>' : badge("MATI")) + "</div>").join(""));
   } catch { put("services", none("Status aplikasi gagal dibaca.")); }
   try {
-    const a = await (await fetch("/api/widget/agy", { cache: "no-store" })).json();
+    const a = await (await grab("/api/widget/agy", {}, 15000)).json();
     put("agy", a.available ? kv("Update terakhir", ok(a.age_min) ? a.age_min + " menit lalu" : "–") + kv("Sesi jalan", n(a.counts?.running, 0)) + kv("Butuh perhatian", n(a.counts?.needsAttention, 0), a.counts?.needsAttention ? "warn" : "") + (a.tasks ? kv("Task terbuka", n(a.tasks.open, 0)) : "") + (a.health?.banner ? kv("Kondisi", a.health.banner) : "") : none("Belum ada data dari agy-office di mesin ini."));
   } catch { put("agy", none("Status agent gagal dibaca.")); }
   try {
-    const h = Object.entries((await (await fetch("/api/term/health", { cache: "no-store" })).json()).sources);
+    const h = Object.entries((await (await grab("/api/term/health", {}, 15000)).json()).sources);
     put("termsrc", h.length ? h.map(([k, v]) => '<div class="svc"><span><b>' + esc(k) + "</b><br><small>" + (v.ok_at ? "berhasil " + esc(ago(v.ok_at)) + (ok(v.ms) ? ", " + v.ms + " ms" : "") : "belum pernah berhasil") + "</small></span>" + badge(v.error ? v.error : "LIVE", v.error ? "amber" : "green") + "</div>").join("") : none("Belum ada yang ditarik. Buka tab Terminal dulu."));
   } catch { put("termsrc", none("Status sumber terminal gagal dibaca.")); }
 }
@@ -681,14 +686,14 @@ async function load() {
   if (STATIC_MODE) return;
   const ticket = ++seq; clearTimeout(timer); let delay = 30000;
   try {
-    const r = await fetch("/api/wire", { cache: "no-store" }); if (!r.ok) throw Error();
+    const r = await grab("/api/wire"); if (!r.ok) throw Error();
     const x = await r.json(); if (ticket !== seq) return;
     render(x); if (x.refreshing || !x.hub.ready) delay = 2500;
   } catch (e) {
     if (ticket === seq) $("notice").textContent = data ? "Server nggak menjawab. Yang tampil adalah data terakhir." : "Server belum menjawab. Dicoba lagi sebentar.";
   } finally { if (ticket === seq) timer = setTimeout(load, document.hidden ? 300000 : delay); }
 }
-async function refresh() { const r = await fetch("/api/wire/refresh", { method: "POST" }); if (r.ok) await load(); }
+async function refresh() { const r = await grab("/api/wire/refresh", { method: "POST" }); if (r.ok) await load(); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 const holding = (s) => data?.hub.holdings.find((h) => h.symbol === s), coin = (s) => data?.market.coins?.find((c) => c.symbol === s.toUpperCase());
 const newsOf = (s) => (data?.news || []).filter((r) => r.assets.includes(s) || (r.mine || []).includes("Posisi " + s));

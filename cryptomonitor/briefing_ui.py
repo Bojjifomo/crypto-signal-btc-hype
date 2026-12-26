@@ -437,7 +437,10 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
 .modal-actions {{ display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }}
 .del-x {{ border: 0; background: transparent; color: var(--ink-3); cursor: pointer; font-size: 14.5px; padding: 2px 5px; border-radius: 6px; }}
 .del-x:hover {{ color: var(--red); background: var(--red-bg); }}
-.empty-msg {{ font-size: 13.5px; color: var(--ink-3); padding: 10px 4px; }}
+.empty-msg {{ font-size: 13.5px; color: var(--ink-3); padding: 10px 4px; grid-column: 1 / -1; font-weight: 400; line-height: 1.5; }} .empty-msg b {{ color: var(--ink-2); }}
+.empty-msg.wait {{ border-radius: 10px; padding: 14px; background: var(--surface-muted); animation: wait 1.6s ease-in-out infinite; }} @keyframes wait {{ 50% {{ opacity: .55; }} }}
+@media (prefers-reduced-motion: reduce) {{ .empty-msg.wait {{ animation: none; }} }}
+.chart-box:empty, .conclusion-box:empty {{ display: none; }}
 {HUB_CSS}
 {TERM_CSS}
 </style>
@@ -762,9 +765,20 @@ html[data-view="card"] .sheet {{ max-width: 780px; }}
 {CHART_JS}
 const STATIC_MODE = {static_flag};
 let DATA = {boot_json};
+let DESK_ERR = '';
 let CHAIN_TAB = localStorage.getItem('desk_chain_tab') || 'solana';
 
 function esc(s) {{ return String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c])); }}
+/* Semua request pakai batas waktu. Tanpa ini satu jawaban yang nyangkut ngabisin jatah koneksi browser dan seluruh halaman ikut beku. */
+function grab(url, opt = {{}}, ms = 20000) {{ return fetch(url, {{cache: 'no-store', signal: AbortSignal.timeout(ms), ...opt}}); }}
+/* Kartu tanpa data bilang kenapa: masih disiapkan, sumbernya gagal, atau memang kosong. */
+function lack(label, sec, empty) {{
+  if (!DATA.generated_at) return `<div class="empty-msg wait">${{DESK_ERR ? esc(label) + ' belum bisa disiapkan. Dicoba lagi otomatis.' : 'Menyiapkan ' + esc(label) + '…'}}</div>`;
+  const s = DATA.sections?.[sec], e = s?.error || '';
+  if (e.startsWith('Belum lengkap')) return `<div class="empty-msg"><b>${{esc(label)}} belum kebaca.</b> Dicoba lagi otomatis.</div>`;
+  if (e || (s && !s.updated_at)) return `<div class="empty-msg"><b>${{esc(label)}} belum kebaca.</b> ${{esc(!e || /Timeout|batas waktu/i.test(e) ? 'Sumbernya belum menjawab' : /HTTP Error (\\d+)/.test(e) ? 'Ditolak sumbernya (' + e.match(/HTTP Error (\\d+)/)[1] + ')' : 'Sumbernya error (' + e.split(':')[0] + ')')}}, dicoba lagi otomatis.</div>`;
+  return `<div class="empty-msg">${{empty ? esc(empty) : esc(label) + ' lagi kosong dari sumbernya.'}}</div>`;
+}}
 function fmtUsd(v, dec=0) {{
   if (v == null || isNaN(v)) return '–';
   const n = Number(v), a = Math.abs(n);
@@ -780,6 +794,8 @@ function fmtPx(v) {{
   if (n >= 10) return '$' + n.toFixed(2);
   return '$' + n.toFixed(4);
 }}
+/* Link localhost cuma jalan di Mac mini. Kalau dibuka dari laptop atau HP, arahkan ke mesin yang sama dengan halaman ini. */
+function reach(u) {{ return String(u || '').replace(/^(https?:\\/\\/)(localhost|127\\.0\\.0\\.1)(?=[:\\/]|$)/, (_, a) => a + location.hostname); }}
 function fmtPct(v) {{ if (v == null || isNaN(v)) return '–'; const n = Number(v); return (n > 0 ? '+' : '') + n.toFixed(1) + '%'; }}
 function clsSign(v) {{ return (v == null || isNaN(v) || Number(v) === 0) ? '' : (Number(v) > 0 ? 'pos' : 'neg'); }}
 function toneBadge(t) {{ return t==='green'?'b-green':t==='red'?'b-red':t==='amber'?'b-amber':t==='blue'?'b-blue':t==='violet'?'b-violet':'b-neutral'; }}
@@ -982,7 +998,8 @@ function renderExecutive() {{
   if (reg?.usdidr) parts.push(`<span>USD/IDR <strong>Rp ${{Number(reg.usdidr).toLocaleString('id-ID')}}</strong></span>`);
   if (DATA.us_session) parts.push(`<span class="badge ${{DATA.us_session.risk==='ok'?'b-green':'b-amber'}}">US: ${{esc(DATA.us_session.state)}}</span>`);
   document.getElementById('execMeta').innerHTML = parts.join('');
-  document.getElementById('execHeadline').textContent = ex?.headline || '–';
+  if (ex) document.getElementById('execHeadline').textContent = ex.headline || '–';
+  else document.getElementById('execHeadline').innerHTML = lack('Kesimpulan', 'holdings_deep', 'Kesimpulan belum bisa dihitung.');
   document.getElementById('playbookGrid').innerHTML = (ex?.playbook || []).map(b => `
     <div class="play-item"><div class="play-label">${{esc(b.label)}}</div><div class="play-text">${{esc(b.text)}}</div></div>`).join('');
 }}
@@ -1018,6 +1035,7 @@ function renderHoldings() {{
     const q = STATIC_MODE ? null : Hub.quote(sym);
     const a = {{...h[sym], ...(q && !q.stale ? {{price: q.value, change_24h: q.change_pct}} : null)}};
     const v = cMap[sym] || {{}};
+    if (!h[sym]) return `<div class="hold-card"><div class="hold-top"><span class="hold-sym">${{sym}}</span></div><div class="hold-px-row"><div class="hold-px">${{fmtPx(a.price)}}</div><div class="mono ${{clsSign(a.change_24h)}}" style="font-size:13px;">${{fmtPct(a.change_24h)}} 24h</div></div>${{lack('Zona DCA ' + sym, 'holdings_deep')}}<a class="btn" href="#go/${{sym}}">Buka chart ${{sym}} di Terminal →</a></div>`;
     const z1 = a.dca_zone_1 || {{}}, z2 = a.dca_zone_2 || {{}}, rec = a.reclaim_level || {{}}, rsk = a.risk_line || {{}};
     const chartHtml = buildPriceSvg(a.chart_90d, z1, z2, a.sma20, rsk.price, a, a.chart_90d_dates);
     const pos90 = a.range_90d_pos_pct != null ? a.range_90d_pos_pct : 50;
@@ -1067,7 +1085,7 @@ function renderNvdaAndStocks() {{
   const nv = DATA.conclusions?.coins?.NVDA || {{}};
   const spotEl = document.getElementById('nvdaSpotlight');
   if (!n.price) {{
-    spotEl.innerHTML = `<div class="empty-msg">Data NVDA belum tersedia.</div>`;
+    spotEl.innerHTML = lack('Data NVDA', 'nvda');
   }} else {{
     const z1 = n.dca_zone_1 || {{}}, z2 = n.dca_zone_2 || {{}}, rec = n.reclaim_level || {{}}, rsk = n.risk_line || {{}};
     const rhHtml = (n.rh_pools && n.rh_pools.length)
@@ -1108,7 +1126,7 @@ function renderNvdaAndStocks() {{
   // Mega-Cap Earnings & Proxies
   const d = DATA.sections?.earnings?.data;
   const el = document.getElementById('earningsBody');
-  if (!d) {{ el.innerHTML = `<div class="empty-msg">Kalender earnings belum tersedia.</div>`; }}
+  if (!d) {{ el.innerHTML = lack('Kalender earnings', 'earnings'); }}
   else {{
     const rows = d.this_week?.length ? d.this_week : (d.upcoming || []).slice(0, 5);
     document.getElementById('earnMeta').textContent = (d.this_week?.length ? `${{d.this_week.length}} earnings minggu ini` : 'Upcoming') + (DATA.us_session ? ` · US ${{DATA.us_session.state}}` : '');
@@ -1149,7 +1167,7 @@ function renderIhsg() {{
   const newsEl = document.getElementById('ihsgNewsGrid');
   const concEl = document.getElementById('ihsgConclusion');
   if (!d || !d.ihsg?.price) {{
-    kpiEl.innerHTML = `<div class="empty-msg">Data IHSG belum tersedia.</div>`;
+    kpiEl.innerHTML = lack('Data IHSG', 'ihsg');
     chkEl.innerHTML = ''; mapEl.innerHTML = ''; capEl.innerHTML = ''; newsEl.innerHTML = ''; concEl.innerHTML = '';
     return;
   }}
@@ -1273,7 +1291,7 @@ function renderMacro() {{
   const d = DATA.sections?.macro?.data;
   const el = document.getElementById('macroBody');
   document.getElementById('macroTzMeta').textContent = (d?.tz_label || DATA.tz_label || 'WIB') + ' · ForexFactory';
-  if (!d) {{ el.innerHTML = `<div class="empty-msg">Gagal memuat Forex Factory.</div>`; return; }}
+  if (!d) {{ el.innerHTML = lack('Kalender Forex Factory', 'macro'); return; }}
   const showMed = document.getElementById('chkMedMacro').checked;
   let rows = [...(d.red || [])];
   if (showMed) rows = rows.concat(d.medium || []).sort((a,b) => a.ts_utc - b.ts_utc);
@@ -1323,7 +1341,7 @@ function renderMacro() {{
 function renderEtf() {{
   const d = DATA.sections?.etf?.data;
   const grid = document.getElementById('etfGrid');
-  if (!d || !d.days?.length) {{ grid.innerHTML = `<div class="empty-msg">Data BTC Spot ETF belum tersedia.</div>`; return; }}
+  if (!d || !d.days?.length) {{ grid.innerHTML = lack('Arus ETF BTC', 'etf'); return; }}
   document.getElementById('etfTitle').textContent = `BTC SPOT ETF · ${{d.period_label || 'LAST WEEK'}} · ${{d.source || 'FARSIDE'}} · US$M`;
   document.getElementById('etfMeta').innerHTML =
     `<span class="badge ${{toneBadge(d.regime_tone)}}">${{esc(d.regime || '–')}}</span>` +
@@ -1357,7 +1375,7 @@ function renderEtf() {{
 function renderChains() {{
   const rows = DATA.sections?.chains?.data;
   const el = document.getElementById('chainsBody');
-  if (!rows || !rows.length) {{ el.innerHTML = `<div class="empty-msg">Data DefiLlama 3-chain belum tersedia.</div>`; return; }}
+  if (!rows || !rows.length) {{ el.innerHTML = lack('Data 3 chain dari DefiLlama', 'chains'); return; }}
   el.innerHTML = `
     <table class="ed">
       <thead><tr><th>Chain</th><th class="r">TVL</th><th class="r">Stables</th><th class="r">DEX Vol 24h</th><th class="r">7d Vol (Δ)</th><th class="r">Fees 24h</th><th class="r">Vol / TVL</th><th class="c">Regime</th></tr></thead>
@@ -1399,7 +1417,7 @@ function renderPools() {{
       ? `<div><strong>Robinhood Chain (4663)</strong> · Gas ETH, Stable USDG · Tombol <strong>Audit CA →</strong> lempar langsung ke <strong>Fault-LP-Detector</strong> lokal sebelum buka LP malam.</div>${{bridgePill}}`
       : `<div><strong>Elysium (99901 · Hyperliquid L2)</strong> · Gas HYPE, Stable USDC · Waspadai pool launch ElysiumPad 1% (locked) &amp; high-fee ≥5% — cek <strong>Audit CA →</strong> dulu.</div>${{bridgePill}}`;
 
-    if (!d || !d.pools?.length) {{ body.innerHTML = `<div class="empty-msg">Belum ada data pool.</div>`; return; }}
+    if (!d || !d.pools?.length) {{ body.innerHTML = lack('Pool ' + (isRh ? 'Robinhood Chain' : 'Elysium'), secKey, 'Belum ada pool yang lolos filter.'); return; }}
     let list = [...d.pools];
     if (cleanOnly) list = list.filter(p => p.preflight === 'OK' || (p.fee_pct != null && p.fee_pct > 0 && p.fee_pct < 5.0));
     if (sortBy === 'fee1h') list.sort((a,b) => (b.fee_1k_1h || -1) - (a.fee_1k_1h || -1));
@@ -1430,7 +1448,7 @@ function renderPools() {{
               <td class="r mono ${{p.pace >= 1.8 ? 'pos' : ''}}">${{p.pace.toFixed(2)}}x</td>
               <td class="r mono">${{p.il_be_pct != null ? '±' + p.il_be_pct.toFixed(1) + '%' : '–'}}</td>
               <td class="r" style="white-space:nowrap;">
-                <a class="tiny-link audit" href="${{esc(p.fault_lp_url)}}" target="_blank" rel="noopener" title="Buka di Fault-LP-Detector lokal">Audit CA →</a>
+                <a class="tiny-link audit" href="${{esc(reach(p.fault_lp_url))}}" target="_blank" rel="noopener" title="Buka di Fault-LP-Detector lokal">Audit CA →</a>
                 <a class="tiny-link" href="${{esc(p.gt_url)}}" target="_blank" rel="noopener">GT</a>
                 <a class="tiny-link" href="${{esc(p.ds_url)}}" target="_blank" rel="noopener">DS</a>
               </td>
@@ -1456,7 +1474,7 @@ function renderPools() {{
       d.open_positions.map(pos => `<span class="mono" style="margin-left:8px;"><strong>${{esc(pos.pool_name)}}</strong> ${{pos.value_usd != null ? fmtUsd(pos.value_usd) : ''}}</span>`).join(' · ') + `</div></div>`;
   }}
 
-  if (!d || !d.pools?.length) {{ body.innerHTML = `<div class="empty-msg">Belum ada pool Meteora DLMM SOL.</div>`; return; }}
+  if (!d || !d.pools?.length) {{ body.innerHTML = lack('Pool Meteora', 'pools_solana', 'Belum ada pool Meteora yang lolos filter.'); return; }}
   let list = [...d.pools];
   if (cleanOnly) list = list.filter(p => p.is_pick || p.status === 'PASS');
   if (sortBy === 'fee1h') list.sort((a,b) => b.fee_1k_1h - a.fee_1k_1h);
@@ -1589,8 +1607,7 @@ function copyDigest() {{
   const txt = lines.join('\\n');
   const btn = document.getElementById('btnCopyDig');
   const done = () => {{ if (btn) {{ const old = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(() => btn.textContent = old, 1600); }} }};
-  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => alert(txt));
-  else alert(txt);
+  Hub.ui.copy(txt).then(ok => ok && done());
 }}
 
 function renderTerminals() {{
@@ -1657,7 +1674,7 @@ function renderTerminals() {{
   const boKnife = ['BTC', 'HYPE', 'SOL'].some(s => bo[s]?.knife_warning);
   const boBadge = boAny ? 'b-green' : (boKnife ? 'b-red' : 'b-neutral');
   document.getElementById('bottomMeta').innerHTML = `<span class="badge ${{boBadge}}">${{boAny ? 'OUTLIER HIT' : (boKnife ? 'FALLING KNIFE' : 'STANDBY')}}</span>`;
-  document.getElementById('bottomGrid').innerHTML = ['BTC', 'HYPE', 'SOL'].map(s => {{
+  document.getElementById('bottomGrid').innerHTML = !Object.values(bo).some(x => x?.score != null) ? lack('Skor bottom', 'holdings_deep') : ['BTC', 'HYPE', 'SOL'].map(s => {{
     const x = bo[s] || {{}}, sc = Math.max(0, Math.min(100, x.score ?? 0));
     return `<div class="kpi-tile"><div class="kpi-lbl">${{s}} · ${{sc}}/100</div><div class="range-track" style="margin:9px 0;overflow:hidden;"><div style="height:100%;width:${{sc}}%;background:var(--green);"></div></div><div style="font-size:13px;"><strong>${{esc(x.verdict || '–')}}</strong></div></div>`;
   }}).join('');
@@ -1667,6 +1684,7 @@ function renderTerminals() {{
       <div class="term-head"><span class="term-title">🪂 Airdrop Alpha Radar</span><span class="badge b-green">TOP ${{ar.slice(0, 3).length}}</span></div>
       ${{ar.slice(0, 3).map(p => `<div class="term-kv"><span>${{esc(p.name)}}</span><strong>${{p.score}}/100 · ${{p.ann_fee_tvl_pct}}% fee/TVL</strong></div>`).join('') || '<div class="term-kv"><span>Status</span><strong>–</strong></div>'}}
     </div>`;
+  if (!DATA.generated_at) {{ document.getElementById('termMeta').textContent = ''; document.getElementById('termGrid').innerHTML = lack('Data lokal Mac mini'); return; }}
   document.getElementById('termGrid').innerHTML = lpTile + evmTile('RH Terminal', rh) + evmTile('Elysium Term', ely) + dlmmTile + fundTile + bondTile + expTile + airdropTile;
   const tc = DATA.conclusions?.sections?.terminals;
   document.getElementById('termConclusion').innerHTML = tc ? `<strong>Status Harness &amp; 6H Sync:</strong> ${{esc(tc)}}` : '';
@@ -1682,19 +1700,20 @@ function renderVenueSafety() {{
   if (pegEl) {{
     pegEl.textContent = vs.usdc_price != null ? `USDC Peg: $${{Number(vs.usdc_price).toFixed(4)}}` : 'USDC Peg: –';
   }}
-  const oTone = vs.overall_tone === 'red' ? 'b-red' : vs.overall_tone === 'amber' ? 'b-amber' : 'b-green';
+  if (!vs.venues?.length) vs.overall_status = '';
+  const oTone = !vs.overall_status ? 'b-neutral' : vs.overall_tone === 'red' ? 'b-red' : vs.overall_tone === 'amber' ? 'b-amber' : 'b-green';
   if (badgeEl) {{
     badgeEl.className = 'badge ' + oTone;
-    badgeEl.textContent = vs.overall_status || 'ALL SAFE';
+    badgeEl.textContent = vs.overall_status || 'BELUM DICEK';
   }}
   if (dotEl) {{
-    dotEl.className = 'dot ' + (vs.overall_tone === 'red' ? 'dot-red' : vs.overall_tone === 'amber' ? 'dot-amber' : 'dot-green');
+    dotEl.className = 'dot ' + (!vs.overall_status ? 'dot-amber' : vs.overall_tone === 'red' ? 'dot-red' : vs.overall_tone === 'amber' ? 'dot-amber' : 'dot-green');
   }}
   const fmtTvl = u => u == null ? '–' : u >= 1e9 ? '$' + (u / 1e9).toFixed(2) + 'B' : '$' + (u / 1e6).toFixed(1) + 'M';
   const fmtChg = v => v == null ? '–' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%';
   const venues = vs.venues || [];
   if (!venues.length) {{
-    grid.innerHTML = '<div class="empty-msg">Menunggu data venue…</div>';
+    grid.innerHTML = lack('Data venue', 'venue_safety');
     return;
   }}
   grid.innerHTML = venues.map(v => {{
@@ -1753,15 +1772,25 @@ function renderAll() {{
   if (!STATIC_MODE) Hub.redraw();
 }}
 
+let snapTimer, snapBusy = false;
 async function fetchSnapshot() {{
-  if (STATIC_MODE) return;
+  if (STATIC_MODE || snapBusy) return;
+  snapBusy = true; clearTimeout(snapTimer);
   try {{
-    const res = await fetch('/api/briefing', {{cache: 'no-store'}});
-    if (!res.ok) return;
-    DATA = await res.json();
-    renderAll();
-  }} catch (e) {{}}
+    const res = await grab('/api/briefing', {{}}, 45000), x = await res.json();
+    if (!res.ok) throw new Error(x.detail || 'HTTP ' + res.status);
+    const fresh = x.built_at !== DATA.built_at || DESK_ERR; DESK_ERR = ''; DATA = x;
+    if (fresh) {{ renderAll(); Hub.load(); }}
+  }} catch (e) {{
+    DESK_ERR = /Timeout|Abort/.test(e.name) ? 'server nggak menjawab dalam 45 detik' : e.name === 'TypeError' ? 'koneksi ke server putus' : e.message;
+    if (!DATA.generated_at) renderAll();
+  }}
+  snapBusy = false;
+  /* Cepat selama belum lengkap, santai kalau sudah. */
+  const soon = !DATA.generated_at || DESK_ERR ? 5 : DATA.pending?.length ? 15 : Math.max(60, Number(DATA.ui_poll_sec || 300));
+  snapTimer = setTimeout(() => document.hidden ? fetchSnapshot.late = true : fetchSnapshot(), soon * 1000);
 }}
+document.addEventListener('visibilitychange', () => {{ if (!document.hidden && fetchSnapshot.late) {{ fetchSnapshot.late = false; fetchSnapshot(); }} }});
 async function triggerRefresh() {{
   if (STATIC_MODE) return;
   const icon = document.getElementById('refreshIcon'), btn = document.getElementById('btnRefresh');
@@ -1770,9 +1799,9 @@ async function triggerRefresh() {{
   icon.classList.add('btn-spin');
   Hub.toast('Menarik semua data, bisa sekitar satu menit');
   try {{
-    const [res] = await Promise.all([fetch('/api/refresh', {{method: 'POST'}}), Hub.refresh().catch(() => {{}})]);
+    const [res] = await Promise.all([grab('/api/refresh', {{method: 'POST'}}, 90000), Hub.refresh().catch(() => {{}})]);
     if (!res.ok) throw new Error();
-    DATA = await res.json();
+    DATA = await res.json(); DESK_ERR = '';
     renderAll();
     await Hub.load();
     Hub.toast('Data sudah diperbarui');
@@ -1781,7 +1810,7 @@ async function triggerRefresh() {{
 }}
 async function testTelegram() {{
   if (STATIC_MODE) {{ alert('Jalanin server Mac mini untuk kirim Telegram digest.'); return; }}
-  const res = await fetch('/api/alerts/test', {{method: 'POST'}});
+  const res = await grab('/api/alerts/test', {{method: 'POST'}}, 60000);
   const d = await res.json();
   alert(d.ok ? 'Digest berhasil dikirim ke Telegram!' : ('Telegram: ' + (d.detail || 'belum dikonfigurasi di ⚙ Settings')));
 }}
@@ -1804,7 +1833,7 @@ async function submitCatalyst() {{
     renderPills();
     return;
   }}
-  const res = await fetch('/api/catalysts', {{ method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload) }});
+  const res = await grab('/api/catalysts', {{ method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload) }}, 60000);
   if (res.ok) {{ document.getElementById('catWhen').value=''; document.getElementById('catTitle').value=''; document.getElementById('catDetail').value=''; closeModal('catModal'); await fetchSnapshot(); }}
 }}
 async function deleteCatalyst(id) {{
@@ -1815,7 +1844,7 @@ async function deleteCatalyst(id) {{
     renderPills();
     return;
   }}
-  const res = await fetch(`/api/catalysts/${{id}}`, {{method: 'DELETE'}});
+  const res = await grab(`/api/catalysts/${{id}}`, {{method: 'DELETE'}}, 60000);
   if (res.ok) await fetchSnapshot();
 }}
 async function submitSettings() {{
@@ -1838,7 +1867,7 @@ async function submitSettings() {{
   }};
   const tok = document.getElementById('setTgToken').value.trim();
   if (tok) payload.tg_bot_token = tok;
-  const res = await fetch('/api/settings', {{ method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload) }});
+  const res = await grab('/api/settings', {{ method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload) }}, 60000);
   if (res.ok) {{ closeModal('settingsModal'); await triggerRefresh(); }}
 }}
 
@@ -1864,12 +1893,11 @@ async function submitSettings() {{
   renderAll();
   if (!STATIC_MODE) {{
     Hub.load();
-    if (!DATA.generated_at) fetchSnapshot();
+    fetchSnapshot();
     if (location.hash) requestAnimationFrame(() => route());
   }}
   setInterval(updateClock, 1000);
   if (!STATIC_MODE && location.hash === '#settings') openModal('settingsModal');
-  if (!STATIC_MODE) setInterval(() => {{ if (!document.hidden) fetchSnapshot(); }}, Math.max(60, Number(DATA.ui_poll_sec || 300)) * 1000);
 }})();
 </script>
 </body>
