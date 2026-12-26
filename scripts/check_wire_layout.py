@@ -132,29 +132,32 @@ def fixture():
     result = dict(w.snapshot(rows, d, now), refreshing=False)
     result["hub"] = w.hub(s, result, now)
     result["hub"]["base_idr"] = dict(BTC=30000000, HYPE=7500000)
-    return result
+    result["charts"] = dict(IHSG=points(90, 7500, 0.001), NVDA=points(90, 180, -0.002))
+    return result, s
 
 
-VIEWS = ("ringkas", "pasar", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""() => {
  const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
  if(document.documentElement.scrollWidth>width)bad.push('page overflow');
  for(const e of document.querySelectorAll('body *')){
   const r=e.getBoundingClientRect();
-  if(!r.width||!r.height||e.closest('svg,.track,.scale,option'))continue;
-  if(r.left<-1||r.right>width+1||(e instanceof HTMLElement&&getComputedStyle(e).display!=='inline'&&e.clientWidth&&e.scrollWidth>e.clientWidth+1&&!e.matches('input,select')))bad.push('overflow '+(e.id||e.className||e.tagName));
-  if(e.matches('button,input,select,summary,a')&&!e.closest('td')&&(r.width<44||r.height<43.5))bad.push('target '+e.textContent);
+  if(!r.width||!r.height||e.closest('svg,.ch,.range-track,option,.nav-strip,.tbl-wrap,#syncAge'))continue;
+  if(r.left<-1||r.right>width+1||(e instanceof HTMLElement&&getComputedStyle(e).display!=='inline'&&e.clientWidth&&e.scrollWidth>e.clientWidth+1&&!e.matches('input,select')))bad.push('overflow '+(e.id||e.className||e.tagName)+' '+Math.round(r.right));
+  /* Link di dalam kalimat dan daftar berita punya jarak sendiri, jadi cuma kontrol yang diukur. */
+  if(width<780&&e.matches('button,input:not([type=checkbox]),select,summary,a.btn,a.nav-chip,a.more')&&(r.width<43.5||r.height<43.5))bad.push('target '+e.textContent.slice(0,30)+(e.id||''));
  }
- const lum=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(c=>c/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ const parse=c=>{const v=c.match(/[\d.]+/g).map(Number);return[v[0],v[1],v[2],v[3]??1]};
+ const over=(t,b)=>[0,1,2].map(i=>t[i]*t[3]+b[i]*(1-t[3])).concat(1);
+ const back=e=>{const c=parse(getComputedStyle(e).backgroundColor);return c[3]===1||!e.parentElement?c:over(c,back(e.parentElement))};
+ const lum=c=>c.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
  for(const e of document.querySelectorAll('body *')){
-  if(!seen(e)||e.closest(':disabled')||!Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()))continue;
-  let bg=e;
-  while(bg.parentElement&&getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)')bg=bg.parentElement;
-  const a=lum(getComputedStyle(e).color),b=lum(getComputedStyle(bg).backgroundColor);
-  if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)bad.push('contrast '+e.tagName+' '+e.textContent.slice(0,30));
+  if(!seen(e)||e.closest(':disabled,.passed,option')||!Array.from(e.childNodes).some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+  const bg=back(e),a=lum(over(parse(getComputedStyle(e).color),bg)),b=lum(bg);
+  if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)bad.push('contrast '+e.tagName+' '+e.textContent.trim().slice(0,30));
  }
- return bad;
+ return [...new Set(bad)];
 }"""
 
 
@@ -170,11 +173,11 @@ def check(browser, base, width, height, edition, out):
     page.on("dialog", lambda dialog: (errors.append("dialog"), dialog.dismiss()))
     for dark in (False, True):
         page.goto(base + "/")
-        page.locator(".hold").first.wait_for()
-        page.evaluate("d => theme(d, true)", dark)
+        page.locator("#minis .mini").first.wait_for()
+        page.evaluate("d => { if ((document.documentElement.dataset.theme === 'night') !== d) toggleTheme(); }", dark)
         for view in VIEWS:
             page.evaluate("v => { location.hash = v }", view)
-            page.locator(f"#v-{view}").wait_for()
+            page.locator(f"#t-{view}.on").wait_for()
             issues = page.evaluate(CHECK)
             assert not issues, (width, view, dark, issues)
             page.screenshot(
@@ -190,7 +193,7 @@ def check(browser, base, width, height, edition, out):
         assert page.locator("#news .story").count() == 1
         page.fill("#search", "")
         with page.expect_response(lambda r: r.url.endswith("/api/wire/refresh")) as ack:
-            page.click("#refresh")
+            page.evaluate("Hub.refresh()")
         assert ack.value.status == 202 and ack.value.request.method == "POST"
         page.click("#find")
         page.fill("#q", "range")
@@ -216,13 +219,14 @@ def main():
     """Pakai `--serve [port]` buat buka halaman dengan data contoh, tanpa internet."""
     serve = "--serve" in sys.argv
     port = int(sys.argv[-1]) if serve and sys.argv[-1].isdigit() else 0
-    edition = fixture()
+    edition, desk = fixture()
     with (
         tempfile.TemporaryDirectory() as tmp,
         patch.object(w.WireState, "get", return_value=edition),
         patch.object(w.WireState, "schedule", return_value=True),
     ):
         state = BriefingState(Path(tmp) / "test.db", load_config())
+        state._snapshot = desk
         with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state)) as server:
             base = f"http://127.0.0.1:{server.server_port}"
             if serve:

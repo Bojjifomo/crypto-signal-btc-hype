@@ -157,13 +157,34 @@ def server(tmp_path, monkeypatch):
         srv.shutdown()
 
 
-def test_wire_is_home_and_desk_moves(server):
-    _, base = server
-    get = lambda p: urlopen(base + p, timeout=5).read().decode()  # noqa: E731
-    for path in ("/", "/wire", "/radar"):
-        assert "<title>The Wire</title>" in get(path)
-    for path in ("/desk", "/briefing"):
-        assert "settingsModal" in get(path)
+def test_every_address_opens_the_same_page(server):
+    state, base = server
+    for path in ("/", "/wire", "/radar", "/desk", "/briefing"):
+        html = urlopen(base + path, timeout=5).read().decode()
+        assert "settingsModal" in html and 'id="t-hari-ini"' in html and "FOREX FACTORY" in html
+
+
+def test_page_never_waits_for_a_cold_snapshot(monkeypatch):
+    class Cold:
+        def has_warm_snapshot(self):
+            return False
+
+        def get_snapshot(self):
+            raise AssertionError("halaman nggak boleh nunggu snapshot")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Cold()))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert "The <i>Wire</i>" in urlopen(f"http://127.0.0.1:{srv.server_port}/", timeout=5).read().decode()
+    finally:
+        srv.shutdown()
+
+
+def test_static_export_hides_live_only_parts():
+    from cryptomonitor.briefing_ui import render_briefing_html
+
+    html = render_briefing_html({}, static_mode=True)
+    assert "data-static>" in html and "data-static>" not in render_briefing_html({})
 
 
 def test_saving_a_catalyst_does_not_blank_the_page(server):
