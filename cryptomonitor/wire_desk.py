@@ -484,7 +484,7 @@ def checks(s: dict, x: dict, held: dict[str, dict], now: int) -> list[dict]:
     if s.get("sections"):
         add("Bagian desk", "warn" if bad else "ok",
             f"Gagal ditarik: {', '.join(bad)}" if bad else "Semua bagian berhasil ditarik",
-            "Pakai cache lama kalau ada. Sinkron ulang nanti." if bad else None)
+            "Pakai cache lama kalau ada, dan dicoba lagi otomatis." if bad else None)
     core = s.get("core") or {}
     if core.get("available") is not None:
         ok = bool(core["available"])
@@ -515,8 +515,17 @@ def checks(s: dict, x: dict, held: dict[str, dict], now: int) -> list[dict]:
         "Belum ada data" if peg is None else f"${peg:.4f}")
     n = (s.get("terminals") or {}).get("connected_count")
     if n is not None:
-        add("Data lokal Mac mini", "ok" if n else "off", f"{n} dari 5 sumber terbaca",
-            None if n else "Isi path folder data di Pengaturan.")
+        slow = "terminals" in (s.get("pending") or [])
+        add("Data lokal Mac mini", "warn" if slow else "ok" if n else "off",
+            "Folder datanya belum bisa dibaca, dicoba lagi otomatis" if slow else f"{n} dari 5 sumber terbaca",
+            "Kalau ada popup izin di layar Mac mini-nya, klik Allow." if slow else None if n else "Isi path folder data di Pengaturan.")
+    blocked = (s.get("terminals") or {}).get("blocked")
+    if blocked:
+        add("Izin folder macOS", "warn", f"Folder {', '.join(blocked)} ditahan macOS, jadi data di dalamnya nggak kebaca.",
+            "Klik Allow di layar Mac mini-nya, atau isi path folder data di Pengaturan.")
+    broken = [k for k in (s.get("problems") or {}) if k not in (s.get("sections") or {}) and k != "terminals"]
+    if broken:
+        add("Perhitungan desk", "fail", f"Error di: {', '.join(broken)}", "Bagian lain tetap jalan. Detailnya di logs/briefing.log.")
     tg = bool((s.get("settings") or {}).get("tg_configured"))
     add("Alert Telegram", "ok" if tg else "off", "Aktif" if tg else "Belum disetel",
         None if tg else "Isi bot token dan chat ID di Pengaturan.")

@@ -64,6 +64,7 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8800)
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
+- **Kalau ada data yang belum kebaca:** halaman tetap tampil dengan sisanya, bagian yang gagal disebut di banner dan dicoba lagi otomatis (10 detik, lalu makin jarang sampai 15 menit). Setelah restart, data terakhir tampil duluan. Kalau tab Sistem bilang folder ditahan macOS, klik **Allow** di layar Mac mini-nya atau isi path folder di Pengaturan. Rinciannya di `logs/briefing.log`.
 - **Halaman utama = The Wire (`/`):** desk dan Wire jadi satu halaman, dibagi per tab: Hari Ini (tindakan, playbook,
   neraca makro, posisi, analisa), Terminal, Aset, IHSG, Makro & ETF, LP, Berita, Tools (stress test, tranche DCA, uji range LP,
   ukuran posisi), Sistem (kualitas data dan status aplikasi lain). Mode **Full Desk** nampilin semuanya dalam satu scroll,

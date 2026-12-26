@@ -7,6 +7,7 @@ Jalan ringan 24/7 tanpa framework berat. Data ditarik di background thread secar
 from __future__ import annotations
 
 import json
+import math
 import sys
 import threading
 import time
@@ -72,15 +73,18 @@ class BriefingState:
                 with self._lock:
                     if self._snapshot is not None:
                         return self._snapshot
-            snap = build_briefing_snapshot(
-                self.db_path,
-                self.cfg,
-                force_fast=force_fast,
-                force_slow=force_slow,
-            )
-            with self._lock:
-                self._snapshot = snap
-            return snap
+            return self._build(force_fast=force_fast, force_slow=force_slow)
+
+    def _build(self, **kw) -> dict:
+        """Panggil dengan _fetch_lock terpegang."""
+        snap = _clean(build_briefing_snapshot(self.db_path, self.cfg, **kw))
+        with self._lock:
+            self._snapshot = snap
+        return snap
+
+    def rebuild(self, **kw) -> dict:
+        with self._fetch_lock:
+            return self._build(**kw)
 
     def get_lp_pulse(self, *, window_hours: int = 24, force_sync: bool = False) -> dict:
         win = 168 if int(window_hours) >= 168 else 24
@@ -117,24 +121,51 @@ class BriefingState:
 
         bcfg = self.cfg.get("briefing", {})
         interval = max(300, int(bcfg.get("fast_refresh_sec", 21600)))
+        # Tampilkan data terakhir dulu supaya halaman nggak kosong sehabis restart.
         try:
-            snap = self.get_snapshot(force_fast=False, force_slow=False)
-            print("[briefing] data awal siap.", flush=True)
-            if (snap.get("settings") or {}).get("tg_configured"):
-                run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
+            snap = self.rebuild(cached_only=True)
+            if not any(x.get("data") for x in snap["sections"].values()):
+                with self._lock:
+                    self._snapshot = None
         except Exception as exc:
-            print(f"[briefing] initial warm load error: {exc}", file=sys.stderr, flush=True)
-        while not self._stop.wait(interval):
+            print(f"[briefing] cache awal nggak kebaca: {type(exc).__name__}", file=sys.stderr, flush=True)
+        force, retry, next_full = False, 10, time.monotonic() + interval
+        while not self._stop.is_set():
+            pending = True
             try:
-                snap = self.get_snapshot(force_fast=True, force_slow=True)
-                try:
-                    self.get_lp_pulse(window_hours=24, force_sync=True)
-                except Exception as pexc:
-                    print(f"[lp-pulse] background 6h sync warning: {pexc}", file=sys.stderr, flush=True)
+                snap = self.rebuild(force_fast=force, force_slow=force, budget=25 if force else 12)
+                pending = snap["pending"]
+                if pending:
+                    print(f"[briefing] belum kebaca: {', '.join(pending)}", file=sys.stderr, flush=True)
+                else:
+                    print("[briefing] data desk lengkap.", flush=True)
+                if force:
+                    try:
+                        self.get_lp_pulse(window_hours=24, force_sync=True)
+                    except Exception as pexc:
+                        print(f"[lp-pulse] background 6h sync warning: {pexc}", file=sys.stderr, flush=True)
                 if (snap.get("settings") or {}).get("tg_configured"):
                     run_alert_check(self.db_path, snap, send_tg=True, cooldown_sec=interval)
             except Exception as exc:
-                print(f"[briefing] background 6h refresh error: {exc}", file=sys.stderr, flush=True)
+                print(f"[briefing] gagal nyusun data desk: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            # Yang gagal dicoba lagi dalam hitungan detik lalu makin jarang, bukan nunggu 6 jam.
+            left = next_full - time.monotonic()
+            wait = min(left, retry) if pending else left
+            retry = min(900, retry * 2) if pending else 10
+            if self._stop.wait(max(1, wait)):
+                return
+            force = time.monotonic() >= next_full
+            if force:
+                next_full = time.monotonic() + interval
+
+
+def _clean(x):
+    """NaN bukan JSON yang sah dan bikin browser nolak seluruh jawaban."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _clean(v) for k, v in x.items()}
+    return [_clean(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
 def make_handler(state: BriefingState):
@@ -147,7 +178,10 @@ def make_handler(state: BriefingState):
                 super().log_message(fmt, *args)
 
         def _send_json(self, obj: dict | list, status: int = HTTPStatus.OK) -> None:
-            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            try:
+                body = json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            except ValueError:
+                body = json.dumps(_clean(obj), ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -208,6 +242,8 @@ def make_handler(state: BriefingState):
                 self._send_html(render_briefing_html(snap, static_mode=False))
                 return
             if path == "/api/wire":
+                if getattr(state, "_snapshot", None) and state._snapshot is not wire.desk_snapshot:
+                    wire.publish()  # Data desk baru: analisanya ikut dihitung ulang sekarang juga.
                 self._send_json(wire.get())
                 return
             if path == "/api/wire/refresh":
@@ -258,8 +294,13 @@ def make_handler(state: BriefingState):
                 return
 
             if path == "/api/briefing":
-                snap = state.get_snapshot()
-                self._send_json(snap)
+                try:
+                    self._send_json(state.get_snapshot())
+                except (OSError, ConnectionError):
+                    raise
+                except Exception as exc:
+                    print(f"[briefing] /api/briefing: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                    self._send_json({"error": "desk_failed", "detail": type(exc).__name__}, HTTPStatus.SERVICE_UNAVAILABLE)
                 return
 
             if path in ("/api/widget", "/api/widget/desk", "/api/widget/agy"):
