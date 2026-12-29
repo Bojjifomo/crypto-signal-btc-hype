@@ -46,8 +46,9 @@ SOURCES = {
     "cg_markets": (
         300,
         CG
-        + "coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=7d",
+        + "coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=7d,30d",
     ),
+    "cg_sectors": (1800, CG + "coins/categories?order=market_cap_desc"),
     "cg_global": (600, CG + "global"),
     "cg_btc90": (
         3600,
@@ -68,6 +69,7 @@ SOURCES = {
     "llama_stable_chart": (3600, SL + "stablecoincharts/all"),
     "llama_protocols": (1800, LL + "protocols"),
     "llama_hacks": (3600, LL + "hacks"),
+    "llama_yields": (21600, "https://yields.llama.fi/pools"),
     "hl_perps": (120, "https://api.hyperliquid.xyz/info"),
     "poly_crypto": (
         600,
@@ -93,6 +95,22 @@ SOURCES = {
     },
     **{"rss_" + k: (600 if k == "rekt" else 300, v) for k, v in RSS.items()},
 }
+# CoinGecko mencampur narasi dengan portofolio VC, tema meme, dan kelompok "semua koin".
+NOT_SECTOR = re.compile(
+    r"portfolio|ecosystem|holdings|binance|coinlist|index|themed|inspired|affiliated|made in|securities|"
+    r"stablecoin|synthetic dollar|yield-bearing|proof of|smart contract platform|fork|boy.s club|"
+    r"\btokenized (assets|gold|commodit|treasur|money|credit)|real world assets",
+    re.I,
+)
+TVL_SKIP = {
+    "CEX", "Chain", "Liquid Staking", "Bridge", "Canonical Bridge", "Restaking", "Liquid Restaking",
+    "Stablecoin Issuer", "Stablecoin Wrapper", "Staking Pool", "Risk Curators",
+}
+BLUE_CHIP = {
+    "aave-v3", "sky-lending", "morpho-blue", "compound-v3", "spark-savings", "sparklend", "maple",
+    "fluid-lending", "euler-v2", "kamino-lend", "jupiter-lend", "hyperlend-pooled", "ethena-usde",
+}
+BREADTH_COINS = 200
 SCHEMA = """CREATE TABLE IF NOT EXISTS radar_cache(
 source TEXT PRIMARY KEY,payload TEXT,fetched_at INTEGER,attempted_at INTEGER NOT NULL,
 ok INTEGER NOT NULL CHECK(ok IN (0,1)),error TEXT,failures INTEGER NOT NULL DEFAULT 0,
@@ -423,6 +441,8 @@ def normalize(k, x, now):
                 volume_24h=num(r.get("total_volume")),
                 change_24h_pct=num(r.get("price_change_percentage_24h")),
                 change_7d_pct=num(r.get("price_change_percentage_7d_in_currency")),
+                change_30d_pct=num(r.get("price_change_percentage_30d_in_currency")),
+                from_ath_pct=num(r.get("ath_change_percentage")),
                 sparkline=[
                     num(v) for v in (r.get("sparkline_in_7d") or {}).get("price", [])
                 ],
@@ -435,7 +455,22 @@ def normalize(k, x, now):
                 and abs(num(r.get("price_change_percentage_7d_in_currency")) or 0) < 1.5
                 and r["symbol"].upper() not in {"BTC", "HYPE", "SOL", "ETH"}
             )
-        ][:100]
+        ][:BREADTH_COINS]
+    if k == "cg_sectors":
+        rows, groups = [], set()
+        for r in sorted(x, key=lambda r: -(num(r.get("market_cap")) or 0)):
+            change = num(r.get("market_cap_change_24h"))
+            # Lonjakan di atas 40% sehari hampir selalu koin baru masuk daftar, bukan harga.
+            if (num(r.get("market_cap")) or 0) < 1e9 or change is None or abs(change) > 40:
+                continue
+            top = tuple(sorted(r.get("top_3_coins_id") or [])) or (r["name"],)
+            if NOT_SECTOR.search(r["name"]) or top in groups:
+                continue
+            groups.add(top)
+            rows.append(
+                dict(name=r["name"], change_24h_pct=change, market_cap=num(r["market_cap"]))
+            )
+        return sorted(rows, key=lambda r: -r["change_24h_pct"])
     if k == "cg_global":
         d = x["data"]
         return dict(
@@ -467,6 +502,9 @@ def normalize(k, x, now):
                 change_7d_pct=pct(
                     v, num((r.get("circulatingPrevWeek") or {}).get("peggedUSD"))
                 ),
+                change_30d_pct=pct(
+                    v, num((r.get("circulatingPrevMonth") or {}).get("peggedUSD"))
+                ),
             )
             for r in x["peggedAssets"]
             if (v := num(r["circulating"].get("peggedUSD")))
@@ -481,6 +519,7 @@ def normalize(k, x, now):
                     ts=int(r["date"]),
                     amount_usd=num(r.get("amount")),
                     chain=str(r.get("chain") or ""),
+                    technique=r.get("technique") or r.get("classification"),
                     url=url(r.get("link")),
                 )
                 for r in x
@@ -488,32 +527,70 @@ def normalize(k, x, now):
             ],
             key=lambda r: -r["ts"],
         )
-    if k.startswith("llama_"):
-        field = {
-            "llama_fees": "fees_24h",
-            "llama_dexs": "volume_24h",
-            "llama_protocols": "tvl",
-        }[k]
+    if k == "llama_yields":
         rows = []
-        for r in x if field == "tvl" else x["protocols"]:
-            v = num(r.get("tvl" if field == "tvl" else "total24h"))
-            if v is None or (field == "tvl" and v < 75e6):
+        for r in x["data"]:
+            apy, tvl = num(r.get("apy")), num(r.get("tvlUsd"))
+            if not r.get("stablecoin") or r.get("ilRisk") != "no" or r.get("outlier"):
                 continue
+            if apy is None or not 0 < apy < 40 or (tvl or 0) < 50e6:
+                continue
+            tier = "tinggi" if apy >= 12 else "besar" if r["project"] in BLUE_CHIP else "menengah"
             rows.append(
                 dict(
-                    name=r["name"],
-                    symbol=r.get("symbol"),
-                    change_1d_pct=num(r.get("change_1d")),
-                    change_7d_pct=num(r.get("change_7d")),
-                    **{field: v},
+                    project=r["project"],
+                    symbol=r["symbol"],
+                    chain=r["chain"],
+                    tier=tier,
+                    apy=apy,
+                    apy_30d=num(r.get("apyMean30d")),
+                    tvl=tvl,
+                    url=url("https://defillama.com/yields/pool/" + quote(str(r["pool"]), safe="")),
                 )
             )
-        return sorted(
-            rows,
-            key=lambda r: (
-                -(abs(r["change_1d_pct"] or 0) if field == "tvl" else r[field])
-            ),
-        )[:20]
+        rows.sort(key=lambda r: -r["apy"])
+        return [r for t in ("besar", "menengah", "tinggi") for r in [r for r in rows if r["tier"] == t][:6]]
+    if k == "llama_protocols":
+        rows = [
+            dict(
+                name=r["name"],
+                category=r.get("category"),
+                chain=r.get("chain"),
+                tvl=v,
+                change_1d_pct=num(r.get("change_1d")),
+                change_7d_pct=num(r.get("change_7d")),
+                listed_at=num(r.get("listedAt")),
+            )
+            for r in x
+            if (v := num(r.get("tvl"))) is not None
+            and v >= 75e6
+            and r.get("category") not in TVL_SKIP
+        ]
+        # Di atas 500% seminggu biasanya cara hitung DefiLlama yang berubah.
+        rows = [r for r in rows if abs(r["change_7d_pct"] or 0) < 500]
+        return sorted(rows, key=lambda r: -(r["change_7d_pct"] or 0))[:20]
+    if k in ("llama_fees", "llama_dexs"):
+        field = "fees" if k == "llama_fees" else "volume"
+        rows = [
+            dict(
+                name=r["name"],
+                category=r.get("category"),
+                change_7d_pct=num(r.get("change_7dover7d")),
+                **{
+                    field + "_24h": v,
+                    field + "_7d": num(r.get("total7d")),
+                    field + "_30d": num(r.get("total30d")),
+                },
+            )
+            for r in x["protocols"]
+            if (v := num(r.get("total24h"))) is not None and r.get("category") != "Chain"
+        ]
+        rows.sort(key=lambda r: (-(r[field + "_7d"] or 0), -r[field + "_24h"]))
+        return dict(
+            total_7d=num(x.get("total7d")),
+            change_7d_pct=num(x.get("change_7dover7d")),
+            rows=rows[:20],
+        )
     if k == "hl_perps":
         rows = []
         for a, r in zip(x[0]["universe"], x[1], strict=True):
@@ -795,6 +872,12 @@ def synthesize(evidence):
                 return line
 
 
+def share_up(coins, field):
+    """Berapa persen koin yang naik. None kalau datanya terlalu sedikit buat disimpulkan."""
+    known = [v for c in coins if (v := c.get(field)) is not None]
+    return round(sum(v > 0 for v in known) / len(known) * 100, 1) if len(known) >= 50 else None
+
+
 def snapshot(rows, desk, now):
     sources = {}
     data = {}
@@ -853,6 +936,26 @@ def snapshot(rows, desk, now):
         {f: v for f, v in c.items() if f != "sparkline"}
         for c in data.get("cg_markets", [])
     ]
+    breadth = dict(
+        coins=len(coins),
+        up_24h_pct=share_up(coins, "change_24h_pct"),
+        up_7d_pct=share_up(coins, "change_7d_pct"),
+    )
+    rebound = sorted(
+        (
+            c
+            for c in coins[:100]
+            if (c.get("from_ath_pct") or 0) <= -70 and (c.get("change_7d_pct") or 0) > 0
+        ),
+        key=lambda c: -c["change_7d_pct"],
+    )[:8]
+    coins = coins[:100]
+    # Cache dari versi lama masih berupa daftar. Dilewat sampai penarikan berikutnya.
+    fees, dexs = (
+        p if isinstance(p := data.get(k), dict) else {} for k in ("llama_fees", "llama_dexs")
+    )
+    hacks = data.get("llama_hacks", [])
+    recent = [h for h in hacks if h["ts"] >= now - 30 * DAY]
     tape = {
         s: next(
             (
@@ -922,16 +1025,26 @@ def snapshot(rows, desk, now):
             "coins": coins,
             "btc_90d": data.get("cg_btc90", []),
             "fear_greed": fng,
+            "breadth": breadth,
+            "sectors": data.get("cg_sectors", []),
+            "rebound": rebound,
             "movers": sorted(coins, key=lambda c: -abs(c["change_24h_pct"] or 0))[:10],
         },
         flows=dict(
-            fees=data.get("llama_fees", []),
-            dexs=data.get("llama_dexs", []),
+            fees=fees.get("rows", []),
+            fees_7d=fees.get("total_7d"),
+            fees_7d_pct=fees.get("change_7d_pct"),
+            dexs=dexs.get("rows", []),
+            dex_7d=dexs.get("total_7d"),
+            dex_7d_pct=dexs.get("change_7d_pct"),
             stablecoins=data.get("llama_stables", []),
             stable_180d=stable,
             stable_7d_pct=flow,
             tvl_movers=data.get("llama_protocols", []),
-            hacks=data.get("llama_hacks", []),
+            stable_30d_pct=delta(stable, 30, True) if stable else None,
+            yields=data.get("llama_yields", []),
+            hacks=hacks,
+            hacks_30d=dict(count=len(recent), usd=sum(h["amount_usd"] or 0 for h in recent)),
         ),
         derivatives=dict(perps=perps, dvol=dv),
         predictions=data.get(

@@ -95,9 +95,41 @@ def fixture():
 
     payloads = dict(
         cg_markets=[
-            dict(symbol=s, price=p, change_24h_pct=c)
+            dict(symbol=s, price=p, change_24h_pct=c, change_7d_pct=c * 2, change_30d_pct=-c, from_ath_pct=-20)
             for s, p, c in [("BTC", 92500, 4.2), ("HYPE", 42, -1.7), ("SOL", 146, 3.7)]
+        ]
+        + [
+            dict(symbol=f"KOIN{i}", price=0.0012, change_24h_pct=i - 30, change_7d_pct=i - 35, change_30d_pct=-40, from_ath_pct=-60 - i / 2)
+            for i in range(60)
         ],
+        cg_global=dict(market_cap=2.4e12, volume_24h=9e10, market_cap_change_24h_pct=1.4, btc_dominance_pct=57.8),
+        cg_sectors=[
+            dict(name=n, change_24h_pct=c, market_cap=m)
+            for n, c, m in [
+                ("SocialFi", 12.8, 1e9), ("AI Agents", 11.3, 3e9), ("Decentralized Identifier (DID)", 4.3, 1e9),
+                ("Artificial Intelligence (AI)", 4.3, 15e9), ("Lending/Borrowing Protocols", 3.8, 4e9),
+                ("Meme", 1.7, 17e9), ("Layer 1 (L1)", -1.4, 1429e9), ("Wallets", -3.2, 2e9),
+            ]
+        ],
+        llama_stables=[
+            dict(symbol=n, name=n, supply=v, change_7d_pct=a, change_30d_pct=b)
+            for n, v, a, b in [("USDT", 185e9, 0.1, -1.2), ("USDC", 74e9, -0.4, 2.1), ("USDe", 6e9, None, None)]
+        ],
+        llama_dexs=dict(total_7d=39.5e9, change_7d_pct=-5.5, rows=[]),
+        llama_yields=[
+            dict(project=p, symbol=y, chain=c, tier=t, apy=a, apy_30d=m, tvl=v, url="https://defillama.com/yields/pool/x")
+            for p, y, c, t, a, m, v in [
+                ("morpho-blue", "STEAKUSDG", "Robinhood Chain", "besar", 6.95, 6.99, 631e6),
+                ("aave-v3", "USDC", "Ethereum", "besar", 3.51, 3.36, 383e6),
+                ("centrifuge-protocol", "JTRSYUSDCPANJANG", "Avalanche", "menengah", 7.1, None, 266e6),
+                ("protokol-baru", "USDX", "Base", "tinggi", 21.4, 9.8, 52e6),
+            ]
+        ],
+        llama_protocols=[
+            dict(name="Protokol Dengan Nama Panjang", category="Onchain Capital Allocator", chain="Multi-Chain", tvl=91e6, change_1d_pct=2, change_7d_pct=88.4, listed_at=now + 300 * w.DAY),
+            dict(name="Lending Lama", category="Lending", chain="Solana", tvl=2e9, change_1d_pct=1, change_7d_pct=12.1, listed_at=1),
+        ],
+        llama_hacks=[dict(name="Protokol Kena Hack", ts=now - 5 * w.DAY, amount_usd=8600000, chain="BSC", technique="Private Key Compromised (Unknown Method)")],
         cg_btc90=points(90, 60000, 0.005),
         llama_stable_chart=points(180, 250e9, -0.001),
         hl_perps=[
@@ -109,7 +141,11 @@ def fixture():
             ]
         ],
         fng=[dict(ts=now, value=64)],
-        llama_fees=[dict(name="Protocol", fees_24h=120000)],
+        llama_fees=dict(
+            total_7d=403e6,
+            change_7d_pct=-6.5,
+            rows=[dict(name="Hyper Foundation HYPE Staking", category="Staking Pool", fees_24h=9e5, fees_7d=6.1e6, fees_30d=26e6, change_7d_pct=-4.2)],
+        ),
         yahoo_tnx=dict(value=4.53, change_pct=1, as_of=now),
         yahoo_usdidr=dict(value=16500, change_pct=0.1, as_of=now),
         rss_block=[
@@ -142,7 +178,9 @@ def fixture():
 
 VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
-CHECK = r"""() => {
+CHECK = r"""async () => {
+ /* Warna tombol berubah lewat transisi 0,15 detik. Ukur warna akhirnya, bukan warna di tengah jalan. */
+ await Promise.allSettled(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));
  const bad=[], width=document.documentElement.clientWidth, seen=e=>e.getClientRects().length;
  if(document.documentElement.scrollWidth>width)bad.push('page overflow');
  for(const e of document.querySelectorAll('body *')){

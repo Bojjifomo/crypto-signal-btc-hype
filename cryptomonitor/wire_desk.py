@@ -24,7 +24,7 @@ SERVICES = (
     ("rh", "RH Wallet Finder", 8501, "Indexer wallet LP Robinhood Chain"),
     ("elysium", "Elysium Wallet Finder", 8502, "Indexer wallet LP Elysium"),
     ("fund", "Fund & IPS", 7799, "Net worth dan batas alokasi"),
-    ("saku", "Saku", 3000, "Pengeluaran harian"),
+    ("saku", "Saku", 3456, "Pengeluaran harian"),
     ("mac", "Mac Terminal", None, "Remote dan Ops Deck Mac mini"),
 )
 
@@ -386,6 +386,17 @@ def cross_reads(s: dict, x: dict, held: dict[str, dict], view: dict, now: int) -
             add("Harga turun, amunisi nambah",
                 f"BTC {c7:+.1f}% seminggu sementara suplai stablecoin {st:+.2f}%. Ada dana parkir yang belum dipakai beli.",
                 "BTC 7 hari", "Stablecoin 7 hari")
+
+    up = _n((x["market"].get("breadth") or {}).get("up_7d_pct"))
+    if c7 is not None and up is not None:
+        if c7 >= 2 and up < 40:
+            add("BTC naik sendirian",
+                f"BTC {c7:+.1f}% seminggu, tapi cuma {up:.0f}% koin besar yang ikut naik. Kenaikan sempit begini belum "
+                "jadi alasan nambah altcoin atau LP koin kecil.", "BTC 7 hari", "Koin yang naik")
+        elif c7 <= -2 and up >= 60:
+            add("Altcoin nggak ikut turun",
+                f"BTC {c7:+.1f}% seminggu, tapi {up:.0f}% koin besar malah naik. Uangnya pindah ke altcoin, bukan keluar.",
+                "BTC 7 hari", "Koin yang naik")
 
     iv, rv = val("DVOL"), btc.get("vol_20d")
     if iv is not None and rv:
