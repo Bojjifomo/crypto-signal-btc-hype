@@ -125,6 +125,8 @@ a.mini:hover { border-color: var(--rule); }
 .read .tags { margin-top: auto; padding-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
 
 /* --- Berita --- */
+.hub .ed small { font-weight: 500; color: var(--ink-3); } .hub .tbl-wrap + .tbl-wrap { margin-top: 14px; }
+.tlink { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; text-transform: capitalize; }
 .story { padding: 11px 0; border-top: 1px solid var(--border); }
 .story:first-child { border-top: 0; padding-top: 2px; }
 .story > a, .story > .t { display: block; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 640; line-height: 1.42; overflow-wrap: anywhere; }
@@ -203,6 +205,10 @@ MACRO_EXTRA = """
     <section class="card" id="fngcard"></section>
   </div>
   <div class="grid-2 even hub">
+    <section class="card" id="breadth"></section>
+    <section class="card" id="sectors"></section>
+  </div>
+  <div class="grid-2 even hub">
     <section class="card" id="macrotbl"></section>
     <section class="card" id="movers"></section>
   </div>
@@ -214,6 +220,10 @@ LP_EXTRA = """
   <div class="grid-2 even hub">
     <section class="card" id="hacks"></section>
     <section class="card" id="fees"></section>
+  </div>
+  <div class="grid-2 even hub">
+    <section class="card" id="yields"></section>
+    <section class="card" id="tvl"></section>
   </div>
 """
 
@@ -369,6 +379,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+const chg = (v) => [pct(v), sign(v)];
 const badge = (t, tone = "neutral") => '<span class="badge b-' + tone + '">' + esc(t) + "</span>";
 const kv = (k, v, c = "") => '<div class="kv"><span>' + esc(k) + '</span><strong class="' + c + '">' + esc(v) + "</strong></div>";
 const none = (t) => '<div class="empty-msg">' + esc(t) + "</div>";
@@ -436,6 +447,7 @@ function render(x) {
   const h = x.hub, d = x.desk, s = h.stance;
   $("notice").textContent = x.status === "unavailable" ? "Semua feed gagal ditarik. Cek koneksi, detailnya ada di Sistem."
     : DESK_ERR ? "Data desk gagal diambil (" + DESK_ERR + "). Dicoba lagi otomatis, harga dan berita tetap jalan."
+    : x.status === "warming_up" && DATA.generated_at ? "Harga dan berita masih ditarik, biasanya kurang dari satu menit."
     : !h.ready && !DATA.generated_at ? "Data desk masih disiapkan, biasanya kurang dari satu menit. Harga dan berita jalan duluan."
     : DATA.pending?.length ? "Belum kebaca: " + DATA.pending.map((k) => PART[k] || k).join(", ") + ". Dicoba lagi otomatis, sisanya sudah tampil." : "";
   put("tape", ["BTC", "HYPE", "SOL", "TNX", "DXY", "USDIDR", "IHSG", "FNG"].map((k) => {
@@ -486,19 +498,33 @@ function render(x) {
   }).join("") + "</div>").replace(/^<div class="reads"><\/div>$/, none("Belum ada event harga bulanan.")));
 
   /* Makro */
-  put("stable", head("SUPLAI STABLECOIN 180 HARI", "green", '<span class="' + sign(x.flows.stable_7d_pct) + '">' + pct(x.flows.stable_7d_pct, 2) + " seminggu</span>") + '<span class="big">' + money(x.flows.stable_180d.at(-1)?.value) + "</span>" + lineChart("stable", pts(x.flows.stable_180d), { fmt: money, label: "Suplai stablecoin 180 hari" }));
+  put("stable", head("SUPLAI STABLECOIN 180 HARI", "green", '<span class="' + sign(x.flows.stable_7d_pct) + '">' + pct(x.flows.stable_7d_pct, 2) + " seminggu</span>") + '<span class="big">' + money(x.flows.stable_180d.at(-1)?.value) + "</span>" + lineChart("stable", pts(x.flows.stable_180d), { fmt: money, label: "Suplai stablecoin 180 hari" }) +
+    (x.flows.stablecoins.length ? table(["Stablecoin", "Suplai", "7 hari", "30 hari"], x.flows.stablecoins.slice(0, 5).map((r) => [r.symbol, money(r.supply), chg(r.change_7d_pct), chg(r.change_30d_pct)])) : "") +
+    (ok(x.flows.stable_30d_pct) ? '<p class="note">Total ' + pct(x.flows.stable_30d_pct, 2) + " dalam 30 hari.</p>" : ""));
+  const br = x.market.breadth, gl = x.market.global, width = !ok(br.up_7d_pct) ? null : br.up_7d_pct >= 60 ? ["MERATA", "green"] : br.up_7d_pct >= 40 ? ["CAMPURAN", "neutral"] : ["SEMPIT", "amber"];
+  put("breadth", head("SEBERAPA MERATA PASARNYA", "blue", width ? badge(...width) : "") + (width ? '<span class="big">' + n(br.up_7d_pct, 0) + '% koin naik</span><p class="note" style="margin-bottom:10px">Dari ' + br.coins + " koin terbesar dalam 7 hari, di luar stablecoin.</p>" : none("Datanya belum ada.")) +
+    (ok(br.up_24h_pct) ? kv("Naik dalam 24 jam", n(br.up_24h_pct, 0) + "%") : "") + (ok(gl.market_cap) ? kv("Total nilai pasar", money(gl.market_cap) + " (" + pct(gl.market_cap_change_24h_pct) + " sehari)") : "") + (ok(gl.btc_dominance_pct) ? kv("Porsi BTC", n(gl.btc_dominance_pct, 1) + "%") : "") +
+    (ok(x.flows.dex_7d) ? kv("Volume DEX 7 hari", money(x.flows.dex_7d) + " (" + pct(x.flows.dex_7d_pct) + ")", sign(x.flows.dex_7d_pct)) : "") + (ok(x.flows.fees_7d) ? kv("Fee semua protokol 7 hari", money(x.flows.fees_7d) + " (" + pct(x.flows.fees_7d_pct) + ")", sign(x.flows.fees_7d_pct)) : "") +
+    '<p class="note">Persen di dalam kurung dibanding minggu sebelumnya, kecuali nilai pasar. Cuma bacaan, nggak masuk skor makro.</p>');
+  const sec = x.market.sectors, secRow = (r) => [r.name, money(r.market_cap), chg(r.change_24h_pct)];
+  put("sectors", head("SEKTOR YANG LAGI JALAN", "violet", "24 jam, di atas $1 miliar") + (sec.length ? table(["Terkuat", "Nilai", "24 jam"], sec.slice(0, 5).map(secRow)) + (sec.length > 5 ? table(["Terlemah", "Nilai", "24 jam"], sec.slice(5).slice(-5).reverse().map(secRow)) : "") + '<p class="note">Naik sehari belum tentu narasi. Lihat apakah besok masih di atas.</p>' : none("Datanya belum ada.")));
   const fg = x.tape.FNG?.value;
   put("fngcard", head("FEAR & GREED 90 HARI", "red", ok(fg) ? badge(fg <= 25 ? "TAKUT" : fg >= 75 ? "SERAKAH" : "SEDANG", fg <= 25 ? "red" : fg >= 75 ? "amber" : "neutral") : "") + '<span class="big">' + n(fg, 0) + "</span>" + lineChart("fng", pts(x.market.fear_greed), { fmt: (v) => n(v, 0), label: "Fear and Greed 90 hari" }));
   const mac = { TNX: "Yield US 10Y", TYX: "Yield US 30Y", DXY: "Dolar (DXY)", VIX: "VIX", GOLD: "Emas", OIL: "Minyak WTI" }, dv = x.derivatives.dvol;
   put("macrotbl", head("MAKRO DAN VOLATILITAS", "amber", '<button type="button" class="lnk" data-go="FED">FED</button> <button type="button" class="lnk" data-go="YLD">YLD</button> <button type="button" class="lnk" data-go="CORR">CORR</button>') + table(["Indikator", "Nilai", "Perubahan"], Object.entries(mac).filter(([k]) => x.macro[k]).map(([k, name]) => [name + (x.macro[k].stale ? " (data lama)" : ""), n(x.macro[k].value) + (k === "TNX" || k === "TYX" ? "%" : ""), pct(x.macro[k].change_pct)])
     .concat(["BTC", "ETH"].filter((k) => dv[k]).map((k) => ["Volatilitas opsi " + k, n(dv[k].value, 1), ok(dv[k].delta_7d) ? (dv[k].delta_7d > 0 ? "+" : "") + n(dv[k].delta_7d, 1) + " seminggu" : "–"]))));
-  put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), [pct(r.change_24h_pct), sign(r.change_24h_pct)]])) : none("Datanya belum ada.")));
+  put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam", "7 hari"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), chg(r.change_24h_pct), chg(r.change_7d_pct)])) : none("Datanya belum ada.")) +
+    (x.market.rebound.length ? '<details class="fold"><summary>Turun jauh tapi mulai naik (' + x.market.rebound.length + ")</summary>" + table(["Koin", "Dari puncak", "7 hari", "30 hari"], x.market.rebound.map((r) => [r.symbol, pct(r.from_ath_pct, 0), chg(r.change_7d_pct), chg(r.change_30d_pct)])) + '<p class="note">Minimal 70% di bawah puncak. Bahan riset, bukan sinyal beli.</p></details>' : ""));
 
   /* LP */
   const lp = h.lp;
   put("lpcall", head("KEPUTUSAN RANGE LP", "green", lp.range ? badge(lp.range.toUpperCase(), lp.macro?.startsWith("WIDEN") ? "amber" : "green") : "") + (!lp.range ? lack("Keputusan range", "bond_regime") : "") + '<div class="exec-headline">' + esc(!lp.range ? "" : lp.conflict ? "Pakai " + lp.range.toLowerCase() + ". Volatilitas SOL lagi tenang, tapi bond regime stres, jadi yang dipakai yang lebih aman." : "Pakai " + lp.range.toLowerCase() + ", ikut bond regime: " + (d.bond.regime || "–") + ".") + '</div><a class="btn" href="#tools">Uji range di Tools →</a>');
-  put("hacks", head("INSIDEN KEAMANAN", "red", "120 hari, terbesar dulu") + (x.flows.hacks.length ? table(["Protokol", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [r.name, [money(r.amount_usd), "down"], day(r.ts)])) : none("Datanya belum ada.")));
-  put("fees", head("FEE TERBESAR 24 JAM", "green") + (x.flows.fees.length ? table(["Protokol", "Fee", "7 hari"], x.flows.fees.slice(0, 8).map((r) => [r.name, money(r.fees_24h), [pct(r.change_7d_pct), sign(r.change_7d_pct)]])) : none("Datanya belum ada.")));
+  put("hacks", head("INSIDEN KEAMANAN", "red", x.flows.hacks_30d.count + " kejadian, " + money(x.flows.hacks_30d.usd) + " dalam 30 hari") + (x.flows.hacks.length ? table(["Terbesar 120 hari", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.technique ? "<br><small>" + esc(r.technique) + "</small>" : "") }, [money(r.amount_usd), "down"], day(r.ts)])) : none("Datanya belum ada.")));
+  put("fees", head("FEE TERBESAR 7 HARI", "green", "dibanding minggu lalu") + (x.flows.fees.length ? table(["Protokol", "Fee 7 hari", "Berubah"], x.flows.fees.slice(0, 8).map((r) => [{ html: esc(r.name) + (ok(r.fees_30d) ? "<br><small>" + money((r.fees_30d * 365) / 30) + " setahun</small>" : "") }, money(r.fees_7d), chg(r.change_7d_pct)])) + '<p class="note">Setahun = fee 30 hari terakhir kalau jalannya tetap begini.</p>' : none("Datanya belum ada.")));
+  const TIER = { besar: "Protokol besar", menengah: "Menengah", tinggi: "Risiko tinggi" }, safe = x.macro.TNX?.value;
+  put("yields", head("BUNGA STABLECOIN", "green", "dana minimal $50 juta") + (x.flows.yields.length ? Object.entries(TIER).map(([k, name]) => { const rows = x.flows.yields.filter((r) => r.tier === k); return rows.length ? table([name, "Kini", "30 hari"], rows.slice(0, k === "besar" ? 6 : 3).map((r) => [{ html: link(r.url, r.project.replace(/-/g, " ") + " " + r.symbol, "tlink") + "<br><small>" + esc(r.chain) + " · " + money(r.tvl) + "</small>" }, [pct(r.apy).replace("+", ""), ok(safe) && r.apy < safe ? "warn" : ""], pct(r.apy_30d).replace("+", "")])) : ""; }).join("") +
+    '<p class="note">' + (ok(safe) && x.flows.yields.some((r) => r.apy < safe) ? "Kuning = di bawah yield US 10Y (" + n(safe) + "%), jadi risikonya nggak dibayar. " : "") + "Kolom 30 hari itu rata-ratanya. Kalau bunga kini jauh di atasnya, biasanya sebentar. Ini daftar dari DefiLlama, bukan jaminan aman.</p>" : none("Datanya belum ada.")));
+  put("tvl", head("DANA PROTOKOL NAIK 7 HARI", "blue", "dana minimal $75 juta") + (x.flows.tvl_movers.length ? table(["Protokol", "Dana", "7 hari"], x.flows.tvl_movers.filter((r) => r.change_7d_pct > 0).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.listed_at && Date.now() / 1000 - r.listed_at < 180 * 86400 ? " " + badge("BARU", "blue") : "") + "<br><small>" + esc([r.category, r.chain].filter(Boolean).join(" · ")) + "</small>" }, money(r.tvl), chg(r.change_7d_pct)])) + '<p class="note">Dana bisa naik karena harga koinnya, bukan cuma setoran baru. Baru = tercatat kurang dari 180 hari.</p>' : none("Datanya belum ada.")));
 
   /* Berita & sistem */
   put("predictions", head("PALING RAMAI DI POLYMARKET", "violet", "volume 24 jam") + (x.predictions.events.slice(0, 8).map((e) => '<div class="story">' + link(e.url, e.title, "") + '<div class="meta"><span>' + money(e.volume_24h) + "</span></div></div>").join("") || none("Datanya belum ada.")));

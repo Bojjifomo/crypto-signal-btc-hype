@@ -71,6 +71,9 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   **Week Card** versi ringkas. `/wire` dan `/desk` membuka halaman yang sama.
   Tekan `/` buat cari perintah, `1` sampai `9` buat pindah tab. Pengaturan ada di tombol ⚙.
   Skor makro cuma rangkuman arah, belum di-backtest, dan nggak mengubah aturan DCA v2.
+  Tab Makro juga nampilin berapa persen dari 200 koin terbesar yang naik, sektor terkuat dan terlemah, dan koin yang turun jauh
+  tapi mulai naik. Tab LP nampilin bunga stablecoin per tingkat risiko, fee protokol 7 hari, dan protokol yang dananya naik.
+  Semuanya bacaan dari CoinGecko dan DefiLlama, bukan sinyal.
   Lihat dengan data contoh: `python3 scripts/check_wire_layout.py --serve 8811`.
 - **Tab Terminal (gaya Bloomberg, khusus kripto):** ketik kode di baris perintah atau lewat `/`.
   `HYPE` atau `BTC 4h` buka layar aset (candle dengan zona DCA, order book, funding, OI, long/short, fundamental, opsi, berita),

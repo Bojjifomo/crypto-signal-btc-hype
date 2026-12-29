@@ -115,6 +115,16 @@ def test_zones_follow_the_newest_price():
     assert btc(q(30000))["where"] == "Di bawah semua zona"
 
 
+def test_narrow_rally_is_called_out():
+    def titles(up):
+        x = wire(BTC=q(52000))
+        x["market"]["breadth"]["up_7d_pct"] = up
+        return [r["title"] for r in d.build_hub(desk(), x, NOW)["reads"]]
+
+    assert "BTC naik sendirian" in titles(20)
+    assert "BTC naik sendirian" not in titles(70) and "BTC naik sendirian" not in titles(None)
+
+
 def test_odds_pick_nearest_unexpired_touch():
     row = lambda k, p, exp=NOW + 9, kind="touch": dict(strike=k, probability_pct=p, expiry=exp, direction=kind)  # noqa: E731
     ladders = dict(BTC=[row(47500, 62), row(45000, 25), row(47900, 99, NOW - 1), row(47800, 88, kind="above"),
@@ -209,3 +219,7 @@ def test_services_report_only_known_local_ports(server, monkeypatch):
         assert rows[0]["up"] is True
         assert len(d.probe_services("http://evil.example:80")) == 1
         assert len(d.probe_services("http://localhost:bad")) == 1
+
+
+def test_saku_port_matches_its_app():
+    assert {sid: port for sid, _, port, _ in d.SERVICES}["saku"] == 3456

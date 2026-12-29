@@ -327,21 +327,31 @@ def test_llama():
         )
         == 1
     )
-    for k in ("llama_dexs", "llama_fees"):
-        assert (
-            norm(k, dict(protocols=[dict(name=str(i), total24h=i) for i in (1, 2)]))[0][
-                "name"
-            ]
-            == "2"
+    for k, field in (("llama_dexs", "volume"), ("llama_fees", "fees")):
+        out = norm(
+            k,
+            dict(
+                total7d=30,
+                change_7dover7d=-5,
+                protocols=[
+                    dict(name=str(i), total24h=9 - i, total7d=i, total30d=i * 4, change_7dover7d=i)
+                    for i in (1, 2)
+                ]
+                + [dict(name="L1", total24h=99, total7d=99, category="Chain")],
+            ),
         )
+        assert out["total_7d"] == 30 and out["change_7d_pct"] == -5
+        # Diurutkan per minggu, dan fee gas chain nggak dihitung sebagai protokol.
+        assert [r["name"] for r in out["rows"]] == ["2", "1"]
+        assert out["rows"][0][field + "_30d"] == 8
     assert (
         norm(
             "llama_stables",
             dict(
-                peggedAssets=[dict(symbol="A", name="A", circulating=dict(peggedUSD=5))]
+                peggedAssets=[dict(symbol="A", name="A", circulating=dict(peggedUSD=5), circulatingPrevMonth=dict(peggedUSD=4))]
             ),
-        )[0]["supply"]
-        == 5
+        )[0]["change_30d_pct"]
+        == 25
     )
     h = norm(
         "llama_stable_chart",
@@ -351,6 +361,102 @@ def test_llama():
         ],
     )
     assert len(h) == 180 and w.delta(h, 7, True) == pytest.approx(700 / 193)
+
+
+def test_tvl_inflow_skips_noise_and_keeps_age():
+    row = dict(tvl=1e8, change_1d=1, listedAt=NOW - w.DAY, category="Lending", chain="Base")
+    out = norm(
+        "llama_protocols",
+        [
+            dict(row, name="kecil", change_7d=5),
+            dict(row, name="besar", change_7d=50),
+            dict(row, name="aneh", change_7d=900),
+            dict(row, name="bursa", change_7d=70, category="CEX"),
+        ],
+    )
+    assert [r["name"] for r in out] == ["besar", "kecil"]
+    assert out[0]["listed_at"] == NOW - w.DAY
+
+
+def test_sectors_drop_baskets_duplicates_and_glitches():
+    def cat(name, change, cap=2e9, top=None):
+        return dict(name=name, market_cap=cap, market_cap_change_24h=change, top_3_coins_id=top or [name])
+
+    out = norm(
+        "cg_sectors",
+        [
+            cat("AI Agents", 11),
+            cat("Meme", -2),
+            cat("Privacy", 3, 36e9, ["zec", "xmr"]),
+            cat("Privacy Coins", 4, 22e9, ["xmr", "zec"]),
+            cat("Tokenized Assets", 127),
+            cat("YZi Labs Portfolio", 9),
+            cat("Dog-Themed", 9),
+            cat("USD Stablecoin", 0),
+            cat("Kecil", 9, 9e8),
+            cat("Kosong", None),
+        ],
+    )
+    assert [r["name"] for r in out] == ["AI Agents", "Privacy", "Meme"]
+
+
+def test_yields_tiers_and_floor():
+    def pool(project, apy, **extra):
+        return dict(
+            project=project, symbol="USDC", chain="Base", pool="a/b", apy=apy, apyMean30d=4,
+            tvlUsd=6e7, stablecoin=True, ilRisk="no", outlier=False
+        ) | extra
+
+    out = norm(
+        "llama_yields",
+        dict(
+            data=[
+                pool("aave-v3", 4),
+                pool("baru", 6),
+                pool("aave-v3", 20),
+                pool("kecil", 9, tvlUsd=4e7),
+                pool("lp", 9, ilRisk="yes"),
+                pool("eth", 9, stablecoin=False),
+                pool("ngaco", 80),
+                pool("nol", 0),
+                pool("anomali", 9, outlier=True),
+            ]
+        ),
+    )
+    # Bunga 12% ke atas tetap masuk risiko tinggi walau protokolnya besar.
+    assert [(r["project"], r["tier"]) for r in out] == [
+        ("aave-v3", "besar"), ("baru", "menengah"), ("aave-v3", "tinggi")
+    ]
+    assert out[0]["url"] == "https://defillama.com/yields/pool/a%2Fb"
+
+
+def live(payload):
+    return dict(payload=payload, fetched_at=NOW, attempted_at=NOW, ok=1, error=None)
+
+
+def test_breadth_rebound_and_old_cache():
+    def coin(i, week, ath=-10):
+        return dict(
+            symbol=f"C{i}", name=f"C{i}", price=1, market_cap=1, volume_24h=1, change_24h_pct=None,
+            change_7d_pct=week, change_30d_pct=1, from_ath_pct=ath, sparkline=[],
+        )
+
+    coins = [coin(i, 1 if i < 30 else -1, -80 if i in (3, 40, 150) else -10) for i in range(200)]
+    # Payload llama_fees dari versi sebelumnya berupa daftar.
+    x = w.snapshot(
+        dict(
+            cg_markets=live(coins),
+            llama_fees=live([dict(name="lama", fees_24h=1)]),
+            llama_hacks=live([dict(name="a", ts=NOW - w.DAY, amount_usd=5), dict(name="b", ts=NOW - 40 * w.DAY, amount_usd=9)]),
+        ),
+        w.desk_data({}, {}, {}),
+        NOW,
+    )
+    assert x["market"]["breadth"]["up_7d_pct"] == 15 and x["market"]["breadth"]["up_24h_pct"] is None
+    assert [c["symbol"] for c in x["market"]["rebound"]] == ["C3"]
+    assert len(x["market"]["movers"]) <= 10
+    assert x["flows"]["fees"] == [] and x["flows"]["hacks_30d"] == dict(count=1, usd=5)
+    assert w.share_up([dict(v=1)] * 49, "v") is None
 
 
 def test_derivatives():
