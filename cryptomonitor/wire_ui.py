@@ -187,6 +187,7 @@ DRIVERS_CARD = '<section class="card hub" id="drivers"></section>'
 
 TODAY_REST = """
   <section class="card hub" id="portstrip" hidden></section>
+  <section class="card hub" id="flowstrip" hidden></section>
   <section class="card hub" id="minis"></section>
   <section class="card hub" id="reads"></section>
   <div class="grid-2 hub">
@@ -308,7 +309,7 @@ CHART_JS = r"""
 const CH = {};
 const chOk = Number.isFinite;
 /* pts: [{v, l}]. zones: [{low, high, c}]. lines: [{v, c}]. bare = tanpa angka sumbu (sparkline). */
-function lineChart(id, pts, { h = 150, zones = [], lines = [], fmt = String, bare = false, label = '', stroke = 'var(--ink)', dates = true } = {}) {
+function lineChart(id, pts, { h = 150, zones = [], lines = [], fmt = String, bare = false, bands = [], label = '', stroke = 'var(--ink)', dates = true } = {}) {
   pts = pts.filter((p) => chOk(p.v));
   if (pts.length < 2) return '<div class="muted" style="font-size:13px;padding:18px 0;">Chart belum tersedia.</div>';
   zones = zones.filter((z) => z.low > 0 && z.high > 0); lines = lines.filter((l) => l.v > 0);
@@ -317,7 +318,7 @@ function lineChart(id, pts, { h = 150, zones = [], lines = [], fmt = String, bar
   const y = (v) => 100 - (v - lo) / (hi - lo) * 100, x = (i) => i * 1000 / (pts.length - 1), C = { z1: 'var(--green)', z2: 'var(--blue)', rk: 'var(--red)', ma: 'var(--amber)' };
   CH[id] = { pts, fmt };
   const path = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(2)).join(' '), last = pts[pts.length - 1];
-  const svg = zones.map((z) => '<rect x="0" width="1000" y="' + y(z.high) + '" height="' + Math.max(1.2, y(z.low) - y(z.high)) + '" fill="' + C[z.c] + '" opacity=".17"/>').join('') +
+  const svg = bands.map((b) => '<rect class="band" x="' + x(Math.max(0, b.from - .5)).toFixed(1) + '" width="' + Math.max(1.5, x(b.to - .5) - x(Math.max(0, b.from - .5))).toFixed(1) + '" y="0" height="100" fill="var(' + b.c + ')"/>').join('') + zones.map((z) => '<rect x="0" width="1000" y="' + y(z.high) + '" height="' + Math.max(1.2, y(z.low) - y(z.high)) + '" fill="' + C[z.c] + '" opacity=".17"/>').join('') +
     '<polygon points="0,100 ' + path + ' 1000,100" fill="' + stroke + '" opacity=".06"/>' +
     lines.map((l) => '<line x1="0" x2="1000" y1="' + y(l.v) + '" y2="' + y(l.v) + '" stroke="' + C[l.c] + '" stroke-width="1.3" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>').join('') +
     '<polyline points="' + path + '" fill="none" stroke="' + stroke + '" stroke-width="' + (bare ? 1.6 : 2) + '" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>';
@@ -511,7 +512,7 @@ function render(x) {
   const fg = x.tape.FNG?.value;
   put("fngcard", head("FEAR & GREED 90 HARI", "red", ok(fg) ? badge(fg <= 25 ? "TAKUT" : fg >= 75 ? "SERAKAH" : "SEDANG", fg <= 25 ? "red" : fg >= 75 ? "amber" : "neutral") : "") + '<span class="big">' + n(fg, 0) + "</span>" + lineChart("fng", pts(x.market.fear_greed), { fmt: (v) => n(v, 0), label: "Fear and Greed 90 hari" }));
   const mac = { TNX: "Yield US 10Y", TYX: "Yield US 30Y", DXY: "Dolar (DXY)", VIX: "VIX", GOLD: "Emas", OIL: "Minyak WTI" }, dv = x.derivatives.dvol;
-  put("macrotbl", head("MAKRO DAN VOLATILITAS", "amber", '<button type="button" class="lnk" data-go="FED">FED</button> <button type="button" class="lnk" data-go="YLD">YLD</button> <button type="button" class="lnk" data-go="CORR">CORR</button>') + table(["Indikator", "Nilai", "Perubahan"], Object.entries(mac).filter(([k]) => x.macro[k]).map(([k, name]) => [name + (x.macro[k].stale ? " (data lama)" : ""), n(x.macro[k].value) + (k === "TNX" || k === "TYX" ? "%" : ""), pct(x.macro[k].change_pct)])
+  put("macrotbl", head("MAKRO DAN VOLATILITAS", "amber", '<button type="button" class="lnk" data-go="FED">FED</button> <button type="button" class="lnk" data-go="YLD">YLD</button> <button type="button" class="lnk" data-go="CORR">CORR</button> <button type="button" class="lnk" data-go="FLOW">FLOW</button>') + table(["Indikator", "Nilai", "Perubahan"], Object.entries(mac).filter(([k]) => x.macro[k]).map(([k, name]) => [name + (x.macro[k].stale ? " (data lama)" : ""), n(x.macro[k].value) + (k === "TNX" || k === "TYX" ? "%" : ""), pct(x.macro[k].change_pct)])
     .concat(["BTC", "ETH"].filter((k) => dv[k]).map((k) => ["Volatilitas opsi " + k, n(dv[k].value, 1), ok(dv[k].delta_7d) ? (dv[k].delta_7d > 0 ? "+" : "") + n(dv[k].delta_7d, 1) + " seminggu" : "–"]))));
   put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam", "7 hari"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), chg(r.change_24h_pct), chg(r.change_7d_pct)])) : none("Datanya belum ada.")) +
     (x.market.rebound.length ? '<details class="fold"><summary>Turun jauh tapi mulai naik (' + x.market.rebound.length + ")</summary>" + table(["Koin", "Dari puncak", "7 hari", "30 hari"], x.market.rebound.map((r) => [r.symbol, pct(r.from_ath_pct, 0), chg(r.change_7d_pct), chg(r.change_30d_pct)])) + '<p class="note">Minimal 70% di bawah puncak. Bahan riset, bukan sinyal beli.</p></details>' : ""));
@@ -662,7 +663,7 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-do
 const jump = (tab, id) => () => goTab(tab, id);
 const COMMANDS = [
   ...[...document.querySelectorAll("[data-tab]")].map((a, i) => [a.textContent, String(i + 1), jump(a.dataset.tab)]),
-  ["Stress test portofolio", "tool", jump("tools", "sec-harness")], ["Hitung tranche DCA", "tool", jump("tools", "t-dca")], ["Uji range LP", "tool", jump("tools", "t-range")], ["Hitung ukuran posisi", "tool", jump("tools", "t-size")],
+  ["Stress test portofolio", "tool", jump("tools", "sec-harness")], ["Simulasi harta lo (SIM)", "terminal", () => Term.go("SIM")], ["Aliran dana (FLOW)", "terminal", () => Term.go("FLOW")], ["LP lawan HODL (LPH)", "terminal", () => Term.go("LPH")], ["Rotasi aset (RRG)", "terminal", () => Term.go("RRG")], ["Hitung tranche DCA", "tool", jump("tools", "t-dca")], ["Uji range LP", "tool", jump("tools", "t-range")], ["Hitung ukuran posisi", "tool", jump("tools", "t-size")],
   ["Scanner pool", "LP", jump("lp", "sec-lp")], ["Venue safety", "LP", jump("lp", "sec-venue-safety")], ["Forex Factory", "makro", jump("makro", "sec-macro")], ["Arus ETF BTC", "makro", jump("makro", "sec-etf")], ["NVDA & earnings", "aset", jump("aset", "sec-stocks")],
   ["Tambah catalyst", "aksi", () => openModal("catModal")], ["Salin konteks buat agent", "aksi", run.context], ["Salin ringkasan pendek", "aksi", run.digest], ["Refresh semua data", "aksi", () => triggerRefresh()], ["Kirim ringkasan ke Telegram", "aksi", () => testTelegram()], ["Ganti tema", "aksi", () => toggleTheme()],
   ["Pengaturan", "buka", () => openModal("settingsModal")], ["Chart workstation", "buka", () => (location.href = "/dashboard")], ["LP Pulse", "buka", () => (location.href = "/lp-pulse")],

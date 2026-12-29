@@ -1,4 +1,6 @@
-"""Tab Terminal di halaman utama: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. Data dari terminal.py, portfolio.py, macro.py."""
+"""Tab Terminal di halaman utama: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. Layar FLOW, RRG, SIM, LPH ada di terminal_lab_ui.py."""
+
+from .terminal_lab_ui import LAB_CSS, LAB_JS
 
 TERM_CSS = r"""
 /* --- Terminal --- */
@@ -55,7 +57,7 @@ TERM_CSS = r"""
 .liqbars span { flex: 1; display: flex; } .liqbars span:first-child { align-items: flex-end; border-bottom: 1px solid var(--ink-3); } .liqbars i { width: 100%; border-radius: 2px; }
 @media (max-width: 600px) { .cmdbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } .cmdbar form { grid-column: 1 / -1; } }
 @media (max-width: 780px) { .t-head .seg button { min-width: 46px; } .lnk { min-height: 44px; min-width: 44px; text-align: left; } }
-"""
+""" + LAB_CSS
 
 TERM_TAB = """
   <section class="card">
@@ -65,6 +67,7 @@ TERM_TAB = """
       <button class="btn" data-go="BTC">BTC</button><button class="btn" data-go="HYPE">HYPE</button><button class="btn" data-go="SOL">SOL</button><button class="btn" data-go="ETH">ETH</button>
       <button class="btn" data-go="PORT" title="Portofolio dan P&amp;L lo">PORT</button><button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
       <button class="btn" data-go="FED" title="Peluang keputusan The Fed">FED</button><button class="btn" data-go="YLD" title="Yield US Treasury">YLD</button><button class="btn" data-go="CORR" title="Korelasi antar aset">CORR</button>
+      <button class="btn" data-go="FLOW" title="Duit lagi masuk ke mana">FLOW</button><button class="btn" data-go="RRG" title="Siapa yang lagi kuat">RRG</button><button class="btn" data-go="SIM" title="Kalau BTC turun, lo gimana">SIM</button><button class="btn" data-go="LPH" title="LP lo dibanding HODL">LPH</button>
     </div>
   </section>
   <div id="term" aria-live="off"></div>
@@ -75,7 +78,8 @@ const Term = (() => {
 "use strict";
 const $ = (id) => document.getElementById(id), ok = Number.isFinite;
 const { usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy, forget } = Hub.ui;
-const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX", FED: "Peluang keputusan The Fed", YLD: "Yield US Treasury", CORR: "Korelasi antar aset" };
+const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX", FED: "Peluang keputusan The Fed", YLD: "Yield US Treasury", CORR: "Korelasi antar aset", FLOW: "Duit lagi masuk ke mana", RRG: "Siapa yang lagi kuat", SIM: "Simulasi harta lo", LPH: "LP lo dibanding HODL" };
+const ARGS = { OPT: "BTC", SIM: "-30,0,30", LPH: "90" }, SHAPE = { OPT: /^[A-Z]+$/, SIM: /^(EP:[\d-]+|-?\d+(\.\d+)?(,-?\d+(\.\d+)?){0,2})$/, LPH: /^\d+$/ };
 const TFS = ["15m", "1h", "4h", "1d"], TFNAME = { "15m": "15M", "1h": "1J", "4h": "4J", "1d": "1H" };
 let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi", port = null, portAt = 0, span = "month", pair = ["BTC", "NASDAQ"], win = "90";
 const day = (t) => new Date(t * 1000).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "2-digit" });
@@ -88,27 +92,27 @@ const api = async (path) => { const r = await grab("/api/term/" + path, {}, path
 /* "BTC 4h", "opt eth", "$HYPE" jadi {code, arg}. Null kalau kodenya nggak ada. */
 function parse(text) {
   let [a, b = ""] = String(text).trim().replace(/^\$/, "").split(/[\s/]+/); if (!a) return null;
-  if (FUNCS[a.toUpperCase()]) { a = a.toUpperCase(); return { code: a, arg: a === "OPT" ? (b || "BTC").toUpperCase() : "" }; }
+  if (FUNCS[a.toUpperCase()]) { a = a.toUpperCase(); b = b.toUpperCase(); return ARGS[a] && b && !SHAPE[a].test(b) ? null : { code: a, arg: ARGS[a] ? (a === "SIM" ? b.toLowerCase() : b) : "" }; }
   const s = symbols.find((x) => x.toUpperCase() === a.toUpperCase()); if (!s) return null;
   b = b.toLowerCase(); return { code: s, arg: TFS.includes(b) ? b : "" };
 }
-const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, PORT, FUND, OPT, LIQ, FED, YLD, atau CORR."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
+const go2 = (text) => { const c = parse(text); if (!c) { Hub.toast("Kode “" + text + "” nggak ada. Coba HYPE, PORT, FUND, OPT, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, atau LPH."); return false; } const h = "#go/" + c.code + (c.arg ? "/" + c.arg : ""); if (location.hash === h) route(); else location.hash = h; return true; };
 
 /* Dipanggil router. Tanpa argumen: buka layar terakhir. */
 function open(code, arg) {
   if (STATIC_MODE) return;
-  code = code || cur?.code || "BTC"; if (!FUNCS[code]) arg = TFS.includes(arg) ? arg : cur?.tf || "1h"; else arg = code === "OPT" ? arg || (cur?.code === "OPT" ? cur.arg : "BTC") : "";
+  code = code || cur?.code || "BTC"; if (!FUNCS[code]) arg = TFS.includes(arg) ? arg : cur?.tf || "1h"; else arg = ARGS[code] ? arg || (cur?.code === code ? cur.arg : ARGS[code]) : "";
   const same = cur && cur.code === code && cur.arg === arg; cur = { code, arg, tf: FUNCS[code] ? cur?.tf : arg };
   document.querySelectorAll(".cmdbar [data-go]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.go === code));
   if (same && d) return beat(true);
-  if (!d || d.symbol !== code || d.kind !== "asset") { dropChart(); expiry = null; $("term").innerHTML = '<section class="card">' + none(code === "LIQ" ? "Menarik likuidasi 24 jam. Pertama kali bisa sekitar 10 detik." : "Menarik data " + code + "…") + "</section>"; d = null; }
+  if (!d || (d.kind === "asset" ? d.symbol !== code : d.kind !== code.toLowerCase() || code === "OPT")) { dropChart(); expiry = null; $("term").innerHTML = '<section class="card">' + none({ LIQ: "Menarik likuidasi 24 jam. Pertama kali bisa sekitar 10 detik.", FLOW: "Menarik data aliran dana dan ngetes sinyalnya. Pertama kali bisa sekitar 10 detik.", LPH: "Membaca posisi LP lo. Pertama kali bisa setengah menit." }[code] || "Menarik data " + code + "…") + "</section>"; d = null; }
   $("term").setAttribute("aria-busy", "true"); full();
 }
 async function full() {
   const t = ++seq, c = cur; clearTimeout(timer); if (d && Date.now() / 1000 - d.ts > 90) $("term-age").textContent = "memperbarui…";
   try {
     const x = await api("screen?code=" + encodeURIComponent(c.code) + "&arg=" + encodeURIComponent(c.arg)); if (t !== seq) return;
-    d = x; fullAt = Date.now(); if (x.kind === "port") { port = x; portAt = fullAt; mine(); } else loadPort(); draw();
+    d = x; fullAt = Date.now(); if (SLOW[x.kind] && (x.missing?.length || Object.values(x.parts || {}).some((p) => p.state === "lambat"))) fullAt -= SLOW[x.kind] - 30000; if (x.kind === "port") { port = x; portAt = fullAt; mine(); } else loadPort(); draw();
   } catch (e) {
     if (t !== seq) return;
     if (!d) $("term").innerHTML = '<section class="card">' + none(e.message === "unknown_code" ? "Kode " + c.code + " " + c.arg + " nggak ada datanya." : "Sumber data nggak menjawab. Dicoba lagi otomatis.") + "</section>";
@@ -121,7 +125,7 @@ const next = () => { clearTimeout(timer); timer = setTimeout(beat, 4000); };
 /* Harga dan order book tiap 4 detik, sisanya tiap menit, cuma kalau tab ini lagi kelihatan. */
 async function beat(now) {
   clearTimeout(timer); if (!cur || document.hidden || !$("term").offsetParent) return;
-  if (!d || Date.now() - fullAt > 60000) return full();
+  if (!d || Date.now() - fullAt > (SLOW[d.kind] || 60000)) return full();
   if (d.kind !== "asset") return next();
   const t = seq;
   try {
@@ -138,7 +142,7 @@ function draw() {
   age();
   if (d.kind === "asset") return drawAsset();
   dropChart();
-  if (d.kind === "port") portScreen(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else if (d.kind === "fed") $("term").innerHTML = fed(); else if (d.kind === "yld") $("term").innerHTML = yld(); else if (d.kind === "corr") $("term").innerHTML = corr(); else $("term").innerHTML = liq();
+  if (d.kind === "port") portScreen(); else if (d.kind === "sim") simScreen(); else if (LAB[d.kind]) $("term").innerHTML = LAB[d.kind](); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else if (d.kind === "fed") $("term").innerHTML = fed(); else if (d.kind === "yld") $("term").innerHTML = yld(); else if (d.kind === "corr") $("term").innerHTML = corr(); else $("term").innerHTML = liq();
 }
 
 /* ---------- Layar aset ---------- */
@@ -278,10 +282,10 @@ function formState() {
   f.querySelectorAll("[data-f]").forEach((x) => (x.hidden = a === "cost")); e.qty.required = a !== "cost"; e.price.required = a === "buy" || a === "cost";
   $("pf-hint").textContent = idr ? (fx ? (v > 0 ? "≈ " + usd(v / fx) + ", kurs Rp " + n(fx, 0) : "Dikonversi pakai kurs sekarang") : "Kurs belum kebaca, pakai USD dulu") : a === "sell" ? "Harga jual opsional, buat lihat untungnya" : a === "set" ? "Ganti isi catatan lama" : "";
 }
-async function send(body) {
+async function send(body, to = "port") {
   try {
-    const r = await grab("/api/term/port", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), x = await r.json();
-    Hub.toast(r.ok ? x.message : x.message || "Gagal nyimpen. Coba lagi."); if (r.ok) { portAt = 0; if (d?.kind === "port") await full(); } return r.ok;
+    const r = await grab("/api/term/" + to, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), x = await r.json();
+    Hub.toast(r.ok ? x.message : x.message || "Gagal nyimpen. Coba lagi."); if (r.ok) { portAt = 0; if (d?.kind === to) await full(); } return r.ok;
   } catch { Hub.toast("Server nggak kejangkau, belum kesimpan."); return false; }
 }
 /* Pas mode Ubah, aset dan tempat dikunci. Kalau bisa diganti, catatan lama ketinggalan dan posisinya kehitung dobel. */
@@ -398,6 +402,9 @@ function corr() {
     '<section class="card">' + head("RISIKO PORTOFOLIO LO", "amber", '<button type="button" class="lnk" data-go="PORT">Buka PORT</button>') + (k ? '<div class="stats" style="margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))">' + stat("Goyang setahun", n(k.vol, 0) + "%", "volatilitas") + stat("Hari biasa", "±" + n(k.day, 1) + "%", "sekitar " + money(port.total * k.day / 100)) + stat("BTC turun 10%", pct(-10 * k.beta), "kira-kira efek ke lo") + "</div>" + '<div style="margin-top:12px">' + table(["Aset", "Paparan", "Sumbangan risiko"], k.parts.map((x) => [{ html: go(x.k) }, n(x.w, 0) + "%", n(x.r, 0) + "%"])) + '</div><p class="note">Paparan dihitung dari total portofolio, termasuk perp. Kas dan vault dianggap nggak goyang. Hitungan ini mencakup ' + n(k.covered, 0) + "% paparan lo" + (k.covered < 99 ? ", sisanya koin yang nggak ada di matriks" : "") + ".</p>" : none("Isi PORT dulu. Nanti di sini kelihatan seberapa besar goyangan portofolio lo dan koin mana yang paling nyumbang risiko.")) + "</section></div>";
 }
 
+/*LAB*/
+const LAB = { flow, rrg, lph };
+
 /* ---------- Kejadian ---------- */
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]"), x = e.target.closest("[data-exp]"), s = e.target.closest("[data-sort]");
@@ -407,7 +414,8 @@ document.addEventListener("click", (e) => {
 });
 $("term-form").onsubmit = (e) => { e.preventDefault(); if (go2($("term-in").value)) { $("term-in").value = ""; $("term-in").blur(); } };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
-if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ", "FED", "YLD", "CORR").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
+if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ", "FED", "YLD", "CORR", "FLOW", "RRG", "SIM", "LPH").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
+if (!STATIC_MODE) setTimeout(flowStrip, 4000);
 /* Buat palette: ketik kode, langsung ada di urutan pertama. */
 const suggest = (t) => { const c = parse(t); return c ? [[(FUNCS[c.code] ? c.code + " · " + FUNCS[c.code] + (c.arg ? " " + c.arg : "") : c.code + " · layar aset" + (c.arg ? " " + TFNAME[c.arg] : "")), "terminal", () => go2(t)]] : []; };
 /* Zona, berita, dan kapitalisasi datang dari /api/wire, jadi ikut digambar ulang saat itu berubah. */
@@ -416,4 +424,4 @@ const hubChanged = () => { loadPort(); if (port) mine(); else if (d?.kind === "a
 function toStress() { if (!port?.assets?.length) { Hub.toast("PORT masih kosong. Isi dulu di tab Terminal."); return; } const v = (s) => Math.round(Math.max(0, port.assets.find((a) => a.symbol === s)?.value || 0)); for (const [id, s] of [["stBtc", "BTC"], ["stHype", "HYPE"], ["stSol", "SOL"]]) $(id).value = v(s); calcStress(); Hub.toast("Spot BTC, HYPE, dan SOL diisi dari PORT"); }
 return { open, go: go2, suggest, hubChanged, own, toStress };
 })();
-"""
+""".replace("/*LAB*/", LAB_JS)

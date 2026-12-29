@@ -85,11 +85,19 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   port `8800` di jaringan lo bisa lihat angkanya.
   `FED` peluang keputusan tiap rapat (Polymarket) dicek silang dengan kontrak Fed Funds, `YLD` kurva yield resmi US Treasury plus
   yield riil, `CORR` korelasi harian kripto, saham, emas, dolar, dan yield, lengkap dengan sumbangan risiko tiap koin di PORT.
+  `FLOW` duit lagi masuk ke kripto atau ke tempat lain: suplai stablecoin, ETF BTC spot, posisi manajer aset di CME, dan uang yang
+  beneran masuk ke ETF sektor saham, emas, obligasi, dan kas. Status kripto butuh minimal dua sumber yang sepakat.
+  `RRG` siapa yang lagi kuat dibanding S&P 500, BTC, atau kas dolar. `FLOW` dan `RRG` nampilin hasil ujinya sendiri: dua-duanya
+  gambaran keadaan sekarang, belum ada yang kebukti bisa nebak harga.
+  `SIM -30,5` harta lo kalau BTC turun 30% dan dolar naik 5% terhadap rupiah, atau ulangi kejadian asli kayak Maret 2020.
+  Isinya dari PORT, ditambah rupiah, saham, dan LP yang lo catat di layarnya (disimpan lokal).
+  `LPH` hasil LP lo dibanding kalau tokennya didiemin, dari posisi yang sudah ditutup. Wallet diisi di Pengaturan.
   Bacaannya pakai aturan tetap yang belum di-backtest, dan nggak mengubah aturan DCA v2.
   Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
   ```bash
   python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap
   python3 -m cryptomonitor term PORT          # portofolio, tanpa alamat wallet
+  python3 -m cryptomonitor term SIM -30,5     # simulasi harta lo
   python3 -m cryptomonitor term check         # tes langsung semua sumber, exit 1 kalau ada yang gagal
   ```
   Chart memakai [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0), disimpan di `cryptomonitor/static/`.

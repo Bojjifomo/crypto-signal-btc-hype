@@ -1,7 +1,11 @@
 """Pengganti terminal.get buat tes dan data contoh. Bentuknya sama dengan jawaban asli tiap sumber."""
 
+import functools
+import io
 import math
+import sqlite3
 import time
+import zipfile
 
 WALLET = "0x" + "ab" * 20
 COINS = {"BTC": 50000.0, "ETH": 1600.0, "SOL": 60.0, "HYPE": 70.0, "kPEPE": 0.0042, "LONGSYMBOL": 123456.0}
@@ -112,12 +116,86 @@ def _macro(url):
     if "/ZQ" in url:
         return dict(chart=dict(result=[dict(meta=dict(regularMarketPrice=95.8 - "FGHJKMNQUVXZ".index(url.split("/ZQ")[1][0]) * 0.02, regularMarketTime=int(now)))]))
     seed = sum(map(ord, url.split("/chart/")[1].split("?")[0]))
-    days = [d for d in range(int(now // 86400) - 300, int(now // 86400) + 1) if (d + 3) % 7 < 5]
+    back = 1100 if "range=2y" in url or "range=10y" in url else 300
+    days = [d for d in range(int(now // 86400) - back, int(now // 86400) + 1) if (d + 3) % 7 < 5 or "-USD" in url]
     px = [100 * math.exp(0.03 * math.sin(d / 17) + 0.012 * math.sin(d * seed)) for d in days]
     return dict(chart=dict(result=[dict(meta=dict(gmtoffset=-18000), timestamp=[d * 86400 + 52200 for d in days], indicators=dict(quote=[dict(close=px)]))]))
 
 
+def _date(d, style="%Y-%m-%d"):
+    return time.strftime(style, time.gmtime(d * 86400))
+
+
+@functools.lru_cache(None)
+def nav_xlsx(code, today):
+    """Tabel State Street: unit beredar naik turun, satu kali pecah saham 2:1 di tengah."""
+    seed, rows = sum(map(ord, code)), []
+    for i, d in enumerate(x for x in range(today - 1400, today) if (x + 3) % 7 < 5):
+        half = 2 if code == "xlk" and i > 500 else 1
+        nav, units = 100 * math.exp(0.05 * math.sin(i / 40 + seed) + i * 1e-4) / half, 5e8 * (1 + 0.05 * math.sin(i / 60 + seed * 2)) * half
+        rows.append((_date(d, "%d-%b-%Y"), nav, units))
+    words, body = ["Date", "NAV", "Shares Outstanding"], ['<row r="4"><c r="A4" t="s"><v>0</v></c><c r="B4" t="s"><v>1</v></c><c r="C4" t="s"><v>2</v></c></row>']
+    for i, (day, nav, units) in enumerate(reversed(rows)):
+        words.append(day)
+        body.append(f'<row r="{i + 5}"><c r="A{i + 5}" t="s"><v>{len(words) - 1}</v></c><c r="B{i + 5}"><v>{nav}</v></c><c r="C{i + 5}"><v>{units}</v></c></row>')
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/sharedStrings.xml", "<sst>" + "".join(f"<si><t>{w}</t></si>" for w in words) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", "<sheetData>" + "".join(body) + "</sheetData>")
+    return out.getvalue()
+
+
+def _flows(url):
+    today = int(time.time() // 86400)
+    if "stablecoins" in url:
+        return [dict(date=str(d * 86400), totalCirculatingUSD=dict(peggedUSD=2e11 * (1 + 0.03 * math.sin(d / 50)))) for d in range(today - 1200, today + 1)]
+    return [dict(report_date_as_yyyy_mm_dd=_date(d) + "T00:00:00.000", open_interest_all="20000", asset_mgr_positions_long=str(6000 + 900 * math.sin(d / 50)), asset_mgr_positions_short="3000") for d in range(today - 5, today - 1000, -7)]
+
+
+def _token(x=0, y=0, px=100.0, sol=50.0):
+    side = lambda q, p: dict(amount=str(q), usd=str(q * p), amountSol=str(q * p / sol))  # noqa: E731
+    return dict(tokenX=side(x, px), tokenY=side(y, sol), total=dict(usd=str(x * px + y * sol), sol=str((x * px + y * sol) / sol)))
+
+
+def meteora_positions(pool, count=9):
+    """Tiap posisi: masuk 10 SOL, keluar sebagian token X yang harganya turun ke $80, fee 0,3 SOL."""
+    now = int(time.time())
+    return [dict(positionAddress=f"{pool}{i}", createdAt=now - 86400 * (i + 2), closedAt=now - 86400 * (i + 1) - i * 5000, isClosed=True, minPrice="1.5", maxPrice="2.5",
+                 allTimeDeposits=_token(0, 10), allTimeWithdrawals=_token(2, 6.5 + i % 3 * 0.2, 80), allTimeFees=_token(0, 0.3)) for i in range(count)]
+
+
+def _meteora(url):
+    if "/portfolio/open" in url:
+        return dict(totalPositions=2, pools=[])
+    if "/portfolio" in url:
+        return dict(hasNext=False, pools=[dict(poolAddress=f"POOL{i}", tokenX=f"KOIN{i}", tokenY="SOL", tokenXMint=f"mint{i}", tokenYMint="So11111111111111111111111111111111111111112", lastClosedAt=int(time.time()) - 3600) for i in range(6)])
+    return dict(hasNext=False, positions=meteora_positions(url.split("/positions/")[1].split("/")[0]))
+
+
+def finder_db(path, owner):
+    """Database wallet finder versi Elysium: satu posisi beres, satu masih terbuka, satu tanpa harga."""
+    now, conn = int(time.time()), sqlite3.connect(path)
+    conn.executescript("""CREATE TABLE tokens (addr TEXT, symbol TEXT); CREATE TABLE pools (id TEXT, c0 TEXT, c1 TEXT);
+        CREATE TABLE positions (pos_key TEXT, owner TEXT, pool TEXT, open_ts INTEGER, close_ts INTEGER, minted INTEGER, valued INTEGER, launch INTEGER);
+        CREATE TABLE events (block INTEGER, log_index INTEGER, pos_key TEXT, kind TEXT, delta TEXT, v_state INTEGER, a0 REAL, a1 REAL, f0 REAL, f1 REAL, u0 REAL, u1 REAL);""")
+    conn.executemany("INSERT INTO tokens VALUES (?, ?)", [("0xa", "HYPE"), ("0xb", "USDC")])
+    conn.execute("INSERT INTO pools VALUES ('p1', '0xA', '0xB')")
+    conn.executemany("INSERT INTO positions VALUES (?, ?, 'p1', ?, ?, 1, ?, 0)", [("v3:1", owner.upper().replace("0X", "0x"), now - 90000, now - 3600, 1), ("v3:2", owner, now - 9000, None, 1), ("v3:3", owner, now - 9000, now - 100, 0), ("v3:4", "0xorang", now - 9000, now - 100, 1)])
+    conn.executemany("INSERT INTO events VALUES (?, 0, 'v3:1', ?, ?, 1, ?, ?, ?, ?, ?, 1)", [(1, "inc", "5", 10, 700, 0, 0, 70), (2, "dec", "-5", 14, 420, 0, 0, 60), (3, "col", "0", 14, 420, 1, 20, 60)])
+    conn.commit()
+    conn.close()
+
+
 def fake_raw(url, body=None):
+    if "ssga.com" in url:
+        return nav_xlsx(url.split("us-en-")[1].split(".")[0], int(time.time() // 86400))
+    if "etfFlow" in url:
+        today = int(time.time() // 86400)
+        return ("day,etfFlow\n" + "\n".join(f"{_date(d)},{3e8 * math.sin(d / 50):.0f}" for d in range(today - 700, today) if (d + 3) % 7 < 5)).encode()
+    return _treasury(url)
+
+
+def _treasury(url):
     """CSV Treasury: yield naik 0,1 bps per hari, kurva normal."""
     year, real = int(url.split("daily-treasury-rates.csv/")[1][:4]), "real_yield" in url
     cols = ["5 YR", "7 YR", "10 YR", "20 YR", "30 YR"] if real else ["1 Mo", "1.5 Month", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr", "7 Yr", "10 Yr", "20 Yr", "30 Yr"]
@@ -134,6 +212,10 @@ def fake_get(url, body=None):
         return _macro(url)
     if "hyperliquid.xyz" in url:
         return _hl(body)
+    if "stablecoins.llama" in url or "cftc.gov" in url:
+        return _flows(url)
+    if "datapi.meteora" in url:
+        return _meteora(url)
     if "okx.com" in url:
         return dict(code="0", data=_okx(url))
     if "deribit" in url:

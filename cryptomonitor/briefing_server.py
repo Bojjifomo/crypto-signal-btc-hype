@@ -199,7 +199,7 @@ def make_handler(state: BriefingState):
             self.wfile.write(body)
 
         def _term(self, what: str, qs: dict) -> None:
-            from . import portfolio, terminal
+            from . import terminal
             arg = lambda k, d="": (qs.get(k) or [d])[0]  # noqa: E731
             try:
                 if what == "symbols":
@@ -209,12 +209,9 @@ def make_handler(state: BriefingState):
                 elif what == "tick":
                     sym, tf = terminal.resolve(arg("s")), arg("tf", "1h")
                     out = terminal.tick(sym, tf) if sym and tf in terminal.TF else None
-                elif what == "screen" and arg("code").upper() == "PORT":
-                    out = portfolio.build(state.db_path)
-                    out["text"] = portfolio.as_text(out)
                 elif what == "screen":
-                    out = terminal.screen(arg("code"), arg("arg"))
-                    if out:
+                    mine, out = terminal.own_screen(state.db_path, arg("code"), arg("arg"))
+                    if not mine and (out := terminal.screen(arg("code"), arg("arg"))):
                         out["text"] = terminal.as_text(out)
                 else:
                     out = None
@@ -357,8 +354,8 @@ def make_handler(state: BriefingState):
                 started = wire.schedule(force=True)
                 self._send_json({"accepted": True, "refreshing": wire.busy, "coalesced": not started}, 202)
                 return
-            if path == "/api/term/port":
-                from . import portfolio
+            if path in ("/api/term/port", "/api/term/sim"):
+                from . import portfolio, simulate
 
                 if not same_origin(self.headers):
                     self._send_json({"error": "forbidden"}, 403)
@@ -367,7 +364,7 @@ def make_handler(state: BriefingState):
                     body = self._read_json_body()
                     if not isinstance(body, dict):
                         raise ValueError
-                    self._send_json({"ok": True, "message": portfolio.update(state.db_path, body)})
+                    self._send_json({"ok": True, "message": (portfolio.update if path.endswith("port") else simulate.save)(state.db_path, body)})
                 except portfolio.BadInput as exc:
                     self._send_json({"error": "bad_input", "message": str(exc)}, HTTPStatus.BAD_REQUEST)
                 except ValueError:
