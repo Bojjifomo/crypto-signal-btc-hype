@@ -15,7 +15,10 @@ from cryptomonitor import terminal
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
 from cryptomonitor import portfolio
-from tests.fixtures.terminal_feed import WALLET, fake_get, fake_raw
+from cryptomonitor import simulate
+from cryptomonitor.briefing_data import save_settings
+from cryptomonitor.lib import connect
+from tests.fixtures.terminal_feed import WALLET, fake_get, fake_raw, finder_db
 
 
 def fixture():
@@ -176,7 +179,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "go/FLOW", "go/RRG", "go/SIM", "go/LPH", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""async () => {
  /* Warna tombol berubah lewat transisi 0,15 detik. Ukur warna akhirnya, bukan warna di tengah jalan. */
@@ -278,6 +281,11 @@ def main():
         portfolio.update(state.db_path, dict(action="wallet", address=WALLET))
         portfolio.update(state.db_path, dict(action="buy", symbol="BTC", qty=0.25, price=56000, place="Cold wallet dengan nama yang lumayan panjang"))
         portfolio.update(state.db_path, dict(action="set", symbol="PEPE", qty=90000000, place="Exchange"))
+        simulate.save(state.db_path, dict(idr_cash=150e6, ihsg=200e6, lp_sol_usd=3000, lp_hype_coin=2000, range=15))
+        finder_db(Path(tmp) / "wallets.db", WALLET)
+        conn = connect(state.db_path)
+        save_settings(conn, dict(dlmm_wallet="ContohWalletSolana", evm_lp_wallet=WALLET, elysium_wallet_db=str(Path(tmp) / "wallets.db")))
+        conn.close()
         with ThreadingHTTPServer(("127.0.0.1", port), make_handler(state)) as server:
             base = f"http://127.0.0.1:{server.server_port}"
             if serve:

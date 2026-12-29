@@ -48,11 +48,14 @@ def main(argv: list[str] | None = None) -> int:
     p_lpp.add_argument("--out", type=Path, default=None, help="Opsional: ekspor poster HTML statis (mis. lp_pulse.html)")
     p_lpp.add_argument("--send-tg", action="store_true", help="Kirim ringkasan LP Pulse ke Telegram")
 
-    p_term = sub.add_parser("term", help="Layar Terminal di shell: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, atau check")
-    p_term.add_argument("code", help="Kode aset (BTC, HYPE, ...), PORT, FUND, OPT, LIQ, FED, YLD, CORR, atau check buat ngetes semua sumber")
-    p_term.add_argument("arg", nargs="?", default="", help="Timeframe (15m/1h/4h/1d) atau aset buat OPT")
+    p_term = sub.add_parser("term", help="Layar Terminal di shell: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, LPH, atau check")
+    p_term.add_argument("code", help="Kode aset (BTC, HYPE, ...), PORT, FUND, OPT, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, LPH, atau check buat ngetes semua sumber")
+    p_term.add_argument("arg", nargs="?", default="", help="Timeframe (15m/1h/4h/1d), aset buat OPT, 'gerak BTC,gerak dolar,hari' buat SIM (contoh: \" -30,5,30\"), atau 30/90/365 buat LPH")
     p_term.add_argument("--json", action="store_true", help="Keluarkan JSON lengkap buat agent atau skrip")
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Tanpa spasi di depan, argparse ngira "-30,5" itu nama opsi.
+    argv = [" " + a if i and argv[i - 1].upper() == "SIM" and a[:1] == "-" and a[1:2].isdigit() else a for i, a in enumerate(argv)]
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     db = args.db if args.db.is_absolute() else repo_root() / args.db
@@ -117,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "term":
         import json
-        from cryptomonitor import portfolio, terminal
+        from cryptomonitor import terminal
 
         if args.code.lower() == "check":
             rows = terminal.check()
@@ -125,15 +128,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(r) if args.json else f"{'OK   ' if r['ok'] else 'GAGAL'} {r['name']:<34}{r['ms']:>6} ms  {r['error']}")
             return 0 if all(r["ok"] for r in rows) else 1
         try:
-            port = args.code.upper() == "PORT"
-            out = portfolio.build(db) if port else terminal.screen(args.code, args.arg)
+            mine, out = terminal.own_screen(db, args.code, args.arg)
+            if not mine and (out := terminal.screen(args.code, args.arg)):
+                out["text"] = terminal.as_text(out)
         except Exception as exc:
             print(f"Sumber data gagal ditarik: {type(exc).__name__}. Cek dengan: python -m cryptomonitor term check", file=sys.stderr)
             return 1
         if not out:
-            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, check", file=sys.stderr)
+            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, LPH, check", file=sys.stderr)
             return 2
-        print(json.dumps(out, ensure_ascii=False) if args.json else (portfolio if port else terminal).as_text(out))
+        text = out.pop("text")
+        print(json.dumps(out, ensure_ascii=False) if args.json else text)
         return 0
     if args.cmd == "zones":
         return print_zones(db, cfg)

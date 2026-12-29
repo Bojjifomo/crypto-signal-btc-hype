@@ -21,7 +21,7 @@
 | File | Lines | Purpose | Primary Exports / Symbols |
 | :--- | ---: | :--- | :--- |
 | `cryptomonitor/__init__.py` | 3 | Monitor sinyal beli BTC & HYPE plus backtest skor DCA. | – |
-| `cryptomonitor/__main__.py` | 149 | CLI: python -m cryptomonitor fetch\|backtest\|score\|zones\|all\|serve\|briefing | `main` |
+| `cryptomonitor/__main__.py` | 154 | CLI: python -m cryptomonitor fetch\|backtest\|score\|zones\|all\|serve\|briefing | `main` |
 | `cryptomonitor/airdrop_radar.py` | 272 | 5-Factor 'Next Meteora S1' Airdrop Alpha Radar (stdlib only, 0 API keys). | `score_airdrop_candidate`, `fetch_airdrop_radar` |
 | `cryptomonitor/backtest.py` | 459 | Event study dengan dedupe 14 hari, plus DCA dan tes acak. | `parse_start`, `make_grid`, `cooldown_events`, `forward_return`, `summarize`, `predicates`, `shuffle_test`, `simulate_dca` |
 | `cryptomonitor/bottom_outlier.py` | 244 | Potential Bottom & Statistical Outlier DCA Engine (stdlib only, 0 API keys). | `compute_rsi`, `detect_bullish_divergence`, `compute_zscore`, `evaluate_bottom_outlier`, `simulate_average_down` |
@@ -30,8 +30,8 @@
 | `cryptomonitor/briefing_data.py` | 2432 | Engine data live & analitik untuk Always-On Briefing & 3-Chain LP Desk. | `init_briefing_db`, `get_settings`, `save_settings`, `list_catalysts`, `add_catalyst`, `delete_catalyst`, `week_range_label`, `next_moon_events` |
 | `cryptomonitor/briefing_ihsg.py` | 633 | IHSG (IDX Composite) Exit & Re-Entry Watch Desk — 0 API key, stdlib only. | `fetch_usdidr_tv`, `classify_foreign_flow_news`, `next_msci_review_window`, `evaluate_ihsg_reentry`, `fetch_ihsg_desk` |
 | `cryptomonitor/briefing_macro.py` | 288 | Macro Scenario Playbook (Forex Factory -> Dampak ke Crypto) & Live News Sentiment Engine. | `macro_crypto_scenario`, `score_headline_sentiment`, `fetch_asset_news` |
-| `cryptomonitor/briefing_server.py` | 518 | Always-on local HTTP server (stdlib only) untuk Briefing & 3-Chain LP Desk di Mac mini. | `BriefingState`, `make_handler`, `write_static_briefing`, `run_server` |
-| `cryptomonitor/briefing_ui.py` | 1905 | Halaman utama `/`: desk editorial per tab (Holdings, IHSG, Makro, ETF, LP, stress test) dengan bagian The Wire tertanam. | `render_briefing_html` |
+| `cryptomonitor/briefing_server.py` | 515 | Always-on local HTTP server (stdlib only) untuk Briefing & 3-Chain LP Desk di Mac mini. | `BriefingState`, `make_handler`, `write_static_briefing`, `run_server` |
+| `cryptomonitor/briefing_ui.py` | 1906 | Halaman utama `/`: desk editorial per tab (Holdings, IHSG, Makro, ETF, LP, stress test) dengan bagian The Wire tertanam. | `render_briefing_html` |
 | `cryptomonitor/cycle.py` | 432 | Lapisan siklus: kapan pasar "panas" (mulai jual bertahap) dan kapan "murah". | `CyclePoint`, `Heat`, `Value`, `rolling_mean`, `trailing_percentile`, `build_cycle`, `blowoff`, `sell_fraction_for` |
 | `cryptomonitor/cycle_backtest.py` | 328 | Backtest lapisan siklus: event study sinyal jual/value + simulasi tangga jual. | `sell_predicates`, `value_predicates`, `primary_horizon`, `event_rows`, `simulate_ladder`, `sell_episodes`, `analyze_cycle` |
 | `cryptomonitor/cycle_report.py` | 489 | Bagian laporan buat lapisan siklus: zona hari ini, peta harga, bukti backtest. | `heat_max`, `summary_lines`, `live_lines`, `rules_lines`, `asset_lines` |
@@ -51,12 +51,16 @@
 | `cryptomonitor/widget_feed.py` | 439 | Slim JSON feeds for the iPhone widgets: LP Desk Vital (`/api/widget/desk`) & AGY Office bridge (`/api/widget/agy`). | `build_desk_widget`, `agy_widget_path`, `read_agy_widget` |
 | `cryptomonitor/radar_wire.py` | 1267 | Feed publik The Wire: fetch, cache `radar.db`, snapshot `/api/wire`. | `WireState`, `snapshot`, `desk_data`, `hub` |
 | `cryptomonitor/wire_desk.py` | 593 | Analisa & harness The Wire: pendorong makro, tindakan, bacaan silang, cek kualitas data, probe layanan. | `build_hub`, `drivers`, `actions`, `cross_reads`, `checks`, `probe_services` |
-| `cryptomonitor/wire_ui.py` | 729 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
+| `cryptomonitor/wire_ui.py` | 730 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
 | `cryptomonitor/desk_jobs.py` | 50 | Jalankan kerjaan yang bisa nyangkut di thread sendiri dengan batas waktu; kerjaan yang sama nggak dobel. | `start`, `result`, `bounded` |
 | `cryptomonitor/macro.py` | 323 | FED, YLD, CORR: Polymarket + kontrak Fed Funds, kurva US Treasury, korelasi harian. Jaringan & cache lewat `terminal.py`. | `fed`, `yields`, `corr`, `as_text`, `SCREENS` |
 | `cryptomonitor/portfolio.py` | 354 | PORT: wallet Hyperliquid read-only + catatan manual, P&L, risiko, bacaan. Alamat cuma di SQLite lokal. | `build`, `update`, `combine`, `as_text` |
-| `cryptomonitor/terminal.py` | 617 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
-| `cryptomonitor/terminal_ui.py` | 419 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
+| `cryptomonitor/flows.py` | 552 | FLOW dan RRG: suplai stablecoin, ETF BTC, CFTC, unit ETF State Street, kekuatan relatif dalam skor z, plus uji ke belakang. | `flow`, `rrg`, `backtest`, `history`, `as_text`, `SCREENS` |
+| `cryptomonitor/simulate.py` | 245 | SIM: PORT plus isian lokal digerakkan pakai beta terukur atau kejadian asli. | `build`, `save`, `beta`, `episodes`, `lp_value` |
+| `cryptomonitor/lp_hodl.py` | 299 | LPH: fee, rugi harga, dan LP vs HODL per posisi tertutup, dari Meteora dan database wallet finder. | `build`, `score`, `meteora_position`, `evm_position`, `sureness` |
+| `cryptomonitor/terminal_lab_ui.py` | 123 | Tampilan FLOW, RRG, SIM, LPH dan ringkasan aliran dana di Hari Ini. Disisipin ke `TERM_JS`. | `LAB_CSS`, `LAB_JS` |
+| `cryptomonitor/terminal.py` | 650 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
+| `cryptomonitor/terminal_ui.py` | 427 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
 | `cryptomonitor/static/lightweight-charts.js` | 7 | Library chart TradingView 5.4.0 (Apache-2.0), jangan diedit. | – |
 | `cryptomonitor/terminal_bridge.py` | 801 | Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas. | `discover_paths`, `read_all_terminals` |
 
@@ -82,6 +86,9 @@
 | `tests/test_signals.py` | 330 | Tes logika sinyal. Nggak ada jaringan. | `test_rules_locked`, `test_v2_drawdown_is_the_core_and_sma_is_ignored`, `test_fear_alone_adds_nothing`, `test_funding_only_confirms_a_drawdown`, `test_etf_combo_band_and_capitulation`, `test_v1_needs_all_three_and_v2_does_not_use_sma`, `test_hype_invalidation_zeros_tranche_only_below_60`, `test_etf_lag_ignores_same_day_print` |
 | `tests/test_radar_wire.py` | 591 | Kontrak feed & route The Wire. | – |
 | `tests/test_desk_resilience.py` | 150 | Sumber nyangkut, folder ditahan macOS, hitungan error, NaN, retry (offline). | – |
+| `tests/test_flows.py` | 114 | Aliran dana, uji statistik, dan RRG (offline). | – |
+| `tests/test_simulate.py` | 86 | Beta, nilai LP, likuidasi, rupiah, dan kejadian asli (offline). | – |
+| `tests/test_lp_hodl.py` | 91 | Hitungan LP vs HODL, dua sumbernya, dan CLI (offline). | – |
 | `tests/test_macro.py` | 126 | Hitungan FED, YLD, CORR, dan sumber yang mati (offline). | – |
 | `tests/test_portfolio.py` | 166 | Hitungan nilai, P&L, catatan manual, dan keamanan route PORT (offline). | – |
 | `tests/test_terminal.py` | 182 | Hitungan, cache, route, dan CLI tab Terminal (offline). | – |

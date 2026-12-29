@@ -16,6 +16,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .radar_wire import num, ssl_context
@@ -42,8 +43,15 @@ def raw(url: str, body: dict | None = None) -> bytes:
         json.dumps(body).encode() if body else None,
         {"User-Agent": "Mozilla/5.0 (compatible; MarketWire/1.0)", "Content-Type": "application/json"},
     )
-    with urlopen(req, timeout=8, context=ssl_context()) as r:
-        return r.read(24_000_000)
+    for last in (False, True):
+        try:
+            with urlopen(req, timeout=8, context=ssl_context()) as r:
+                return r.read(24_000_000)
+        except HTTPError as exc:
+            # Satu layar bisa butuh belasan data sekaligus. Kalau ditolak karena kecepetan, tunggu sebentar dan coba sekali lagi.
+            if exc.code != 429 or last:
+                raise
+            time.sleep(0.8)
 
 
 def get(url: str, body: dict | None = None):
@@ -539,9 +547,11 @@ def liq_board() -> dict:
 
 def screen(code: str, arg: str = "") -> dict | None:
     """Satu pintu buat halaman, CLI, dan agent. None berarti kodenya nggak dikenal."""
-    from . import macro
+    from . import flows, macro
 
     c = (code or "").upper()
+    if c in flows.SCREENS:
+        return flows.SCREENS[c]()
     if c in macro.SCREENS:
         return macro.SCREENS[c]()
     if c == "FUND":
@@ -556,12 +566,32 @@ def screen(code: str, arg: str = "") -> dict | None:
     return asset(s, tf) if s and tf in TF else None
 
 
+def own_screen(db, code: str, arg: str = "") -> tuple[bool, dict | None]:
+    """Layar yang butuh database lokal: (kodenya milik sini, isinya). Teksnya sudah ikut di kunci text."""
+    from . import lp_hodl, portfolio, simulate
+
+    c = (code or "").upper()
+    if c == "PORT":
+        d, mod = portfolio.build(db), portfolio
+    elif c == "SIM":
+        d, mod = simulate.build(db, arg), simulate
+    elif c == "LPH":
+        d, mod = lp_hodl.build(db, arg), lp_hodl
+    else:
+        return False, None
+    return True, dict(d, text=mod.as_text(d)) if d else None
+
+
 def as_text(d: dict) -> str:
     """Versi teks buat ditempel ke agent atau dibaca di shell."""
     if d["kind"] in ("fed", "yld", "corr"):
         from . import macro
 
         return macro.as_text(d)
+    if d["kind"] in ("flow", "rrg"):
+        from . import flows
+
+        return flows.as_text(d)
     pc = lambda v, k=1: "–" if v is None else f"{v:+.{k}f}%"  # noqa: E731
     when = datetime.fromtimestamp(d["ts"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     day = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%d %b %Y")  # noqa: E731
@@ -591,9 +621,12 @@ def as_text(d: dict) -> str:
 # ---------- Harness ----------
 def check() -> list[dict]:
     """Tes langsung tiap sumber. Dipakai CLI `term check`, bagus dijalankan kalau ada panel kosong."""
-    from . import macro
+    from . import flows, macro
 
     tests = {
+        "Aliran stablecoin": lambda: len(flows.stables()) > 1000, "Aliran ETF BTC": lambda: time.time() / DAY - max(flows.btc_etf()).toordinal() + 719163 < 8,
+        "Posisi CME dari CFTC": lambda: time.time() / DAY - max(flows.cftc()).toordinal() + 719163 < 21, "ETF sektor State Street": lambda: all(len(flows.nav(c)) > 700 for c, _ in flows.SECTORS + flows.WIDE),
+        "RRG harga harian": lambda: all(flows.history(s) for _, s in flows.ASSETS),
         "Fed, rapat Polymarket": lambda: len(macro.fed()["meetings"]) > 0, "Fed, kontrak Fed Funds": lambda: len(macro.fed()["futures"] or []) > 3,
         "Fed, bunga efektif": lambda: 0 <= macro.fed()["effr"] < 15, "Yield Treasury": lambda: len(macro.yields()["curve"]) > 8,
         "Yield riil Treasury": lambda: macro.yields()["real10"] is not None, "Korelasi harian": lambda: not macro.corr()["missing"],
