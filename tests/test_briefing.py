@@ -411,4 +411,54 @@ def test_lp_terminal_unified_bridge_and_alpha(tmp_path: Path):
     assert "LP Net Alpha: +170.00 USD (POSITIVE ALPHA" in term_txt
 
 
+def test_lp_terminal_cross_format_bnb_and_simulated_activity(tmp_path: Path):
+    """Cross-format test matching exact LP-Terminal journal.py & feed.py wire format across all 4 chains."""
+    import time
+    from cryptomonitor.terminal_bridge import _read_lp_terminal_dir
+
+    now = time.time()
+    lp_data = tmp_path / "LP-Terminal" / "data"
+    lp_data.mkdir(parents=True)
+
+    # Exact schema written by LP-Terminal/lp_terminal/core/journal.py + web.py
+    journal_rows = [
+        {"ts": now - 1800, "chain": "elysium", "symbol": "HYPE", "pool": "0xp1", "how": "closeswap", "auto": True, "depositUsd": 1000.0, "pnlUsd": 120.0, "pnlPct": 12.0, "heldHours": 4.5},
+        {"ts": now - 1200, "chain": "bnb", "symbol": "CAKE", "pool": "0xp2", "how": "close", "auto": False, "depositUsd": 500.0, "pnlUsd": 25.0, "pnlPct": 5.0, "heldHours": 2.0},
+        {"ts": now - 600, "chain": "rh", "symbol": "NVDA", "pool": "0xp3", "how": "close", "auto": False, "depositUsd": 400.0, "pnlUsd": -40.0, "pnlPct": -10.0, "heldHours": 1.0},
+        {"ts": now - 300, "chain": "solana", "symbol": "WIF", "pool": "PoolSol", "how": "closeswap", "auto": True, "depositUsd": 600.0, "pnlUsd": 60.0, "pnlPct": 10.0, "heldHours": 3.0},
+    ]
+    (lp_data / "journal.jsonl").write_text("\n".join(json.dumps(r) for r in journal_rows) + "\n", encoding="utf-8")
+
+    # Exact schema written by LP-Terminal/lp_terminal/core/feed.py (done, failed, simulated/practice, running)
+    acts = [
+        {"id": 1, "chain": "elysium", "kind": "closeswap", "title": "[ELY] closeswap HYPE", "symbol": "HYPE", "auto": True, "practice": False, "status": "done", "startedAt": now - 1810, "endedAt": now - 1800, "steps": [], "result": {"ok": True}},
+        {"id": 2, "chain": "bnb", "kind": "close", "title": "[BNB] close CAKE", "symbol": "CAKE", "auto": False, "practice": False, "status": "done", "startedAt": now - 1210, "endedAt": now - 1200, "steps": [], "result": {"ok": True}},
+        {"id": 3, "chain": "rh", "kind": "swap", "title": "[RH] swap NVDA", "symbol": "NVDA", "auto": False, "practice": False, "status": "failed", "startedAt": now - 610, "endedAt": now - 600, "steps": [], "result": {"ok": False, "error": "slippage"}},
+        {"id": 4, "chain": "solana", "kind": "close", "title": "[SOL] close WIF", "symbol": "WIF", "auto": False, "practice": True, "status": "simulated", "startedAt": now - 310, "endedAt": now - 300, "steps": [], "result": {"ok": True, "dryRun": True}},
+        {"id": 5, "chain": "bnb", "kind": "open", "title": "[BNB] open CAKE", "symbol": "CAKE", "auto": False, "practice": False, "status": "running", "startedAt": now - 30, "endedAt": None, "steps": [], "result": None},
+    ]
+    (lp_data / "activity_log.jsonl").write_text("\n".join(json.dumps(a) for a in acts) + "\n", encoding="utf-8")
+
+    # Per-chain RPC budget including bnb
+    (lp_data / "bnb").mkdir()
+    (lp_data / "bnb" / "rpc_budget.json").write_text(json.dumps({"used": 300, "cap": 1000}), encoding="utf-8")
+
+    lpt = _read_lp_terminal_dir(lp_data)
+    assert lpt["n_30d"] == 4
+    assert lpt["pnl_30d_usd"] == 165.0
+    assert lpt["deposit_30d_usd"] == 2500.0
+    assert lpt["win_rate_30d"] == 75.0
+    assert lpt["avg_pct_30d"] == 4.25
+    assert set(lpt["chains"].keys()) == {"elysium", "bnb", "rh", "solana"}
+    assert lpt["chains"]["bnb"] == {"n": 1, "pnl_usd": 25.0, "deposit_usd": 500.0, "win_rate": 100.0}
+    assert lpt["rpc"]["bnb"]["rpc_used"] == 300
+    assert lpt["rpc"]["bnb"]["rpc_pct"] == 30.0
+    # Practice/simulated tx must not inflate live tx_24h
+    assert lpt["tx_24h"] == 4  # 2 done + 1 failed + 1 running (simulated excluded)
+    assert lpt["tx_ok_24h"] == 2
+    assert lpt["tx_fail_24h"] == 1
+    assert lpt["tx_simulated_24h"] == 1
+    assert lpt["running_now"] == 1
+
+
 
