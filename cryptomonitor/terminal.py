@@ -614,7 +614,7 @@ def screen(code: str, arg: str = "") -> dict | None:
 
 def own_screen(db, code: str, arg: str = "") -> tuple[bool, dict | None]:
     """Layar yang butuh database lokal: (kodenya milik sini, isinya). Teksnya sudah ikut di kunci text."""
-    from . import lp_hodl, portfolio, simulate
+    from . import asym, lp_hodl, portfolio, simulate
 
     c = (code or "").upper()
     if c == "PORT":
@@ -623,6 +623,8 @@ def own_screen(db, code: str, arg: str = "") -> tuple[bool, dict | None]:
         d, mod = simulate.build(db, arg), simulate
     elif c == "LPH":
         d, mod = lp_hodl.build(db, arg), lp_hodl
+    elif c == "ASIM":
+        d, mod = asym.build(db), asym
     else:
         return False, None
     return True, dict(d, text=mod.as_text(d)) if d else None
@@ -673,9 +675,10 @@ def as_text(d: dict) -> str:
 # ---------- Harness ----------
 def check() -> list[dict]:
     """Tes langsung tiap sumber. Dipakai CLI `term check`, bagus dijalankan kalau ada panel kosong."""
-    from . import flows, macro
+    from . import asym, flows, macro
 
     tests = {
+        "Asimetri, harga dan zona": lambda: all(asym.where(a, asym.quote(s), asym.rates()["as_of"]) for s, a in asym.rates()["assets"].items()),
         "Aliran stablecoin": lambda: len(flows.stables()) > 1000, "Aliran ETF BTC": lambda: time.time() / DAY - max(flows.btc_etf()).toordinal() + 719163 < 8,
         "Posisi CME dari CFTC": lambda: time.time() / DAY - max(flows.cftc()).toordinal() + 719163 < 21, "ETF sektor State Street": lambda: all(len(flows.nav(c)) > 700 for c, _ in flows.SECTORS + flows.WIDE),
         "RRG harga harian": lambda: all(flows.history(s) for _, s in flows.ASSETS),

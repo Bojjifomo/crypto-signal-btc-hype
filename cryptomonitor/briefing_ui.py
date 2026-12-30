@@ -1660,15 +1660,13 @@ function renderTerminals() {{
       <div class="term-kv"><span>LP Range</span><strong>${{esc(br.lp_range_advice || '–')}}</strong></div>
     </div>`;
   const exp = (alpha.expectancy) || (lpt.expectancy) || {{}};
-  const pi = DATA.priced_in || {{}};
-  const piLine = ['BTC', 'HYPE', 'SOL'].map(s => `${{s}} ${{pi[s]?.score != null ? Math.round(pi[s].score) : '–'}}`).join(' · ');
   const expBadge = exp.investor_a_trap ? 'b-red' : (exp.expectancy_usd > 0 ? 'b-green' : 'b-neutral');
   const expTile = `
     <div class="term-box">
       <div class="term-head"><span class="term-title">⚖ Expectancy &amp; EV</span><span class="badge ${{expBadge}}">${{esc(exp.verdict || 'NO DATA')}}</span></div>
       <div class="term-kv"><span>Payoff / Exp</span><strong>${{exp.trades_n ? (exp.payoff_ratio != null ? exp.payoff_ratio + 'x' : '–') + ' / ' + fmtUsd(exp.expectancy_usd, 1) : '–'}}</strong></div>
       <div class="term-kv"><span>Worst / Recov</span><strong>${{exp.trades_n ? exp.worst_loss_pct + '% / +' + exp.recovery_needed_pct + '%' : '–'}}</strong></div>
-      <div class="term-kv"><span>Priced-In</span><strong>${{esc(piLine)}}</strong></div>
+      ${{STATIC_MODE ? '' : '<button type="button" class="btn" style="margin-top:10px" data-go="ASIM">Asimetri BTC, HYPE, NVDA</button>'}}
     </div>`;
   const bo = DATA.bottom_outliers || {{}};
   const boAny = ['BTC', 'HYPE', 'SOL'].some(s => bo[s]?.is_outlier_bottom);

@@ -67,7 +67,7 @@ TERM_TAB = """
       <button class="btn" data-go="BTC">BTC</button><button class="btn" data-go="HYPE">HYPE</button><button class="btn" data-go="SOL">SOL</button><button class="btn" data-go="ETH">ETH</button>
       <button class="btn" data-go="PORT" title="Portofolio dan P&amp;L lo">PORT</button><button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
       <button class="btn" data-go="FED" title="Peluang keputusan The Fed">FED</button><button class="btn" data-go="YLD" title="Yield US Treasury">YLD</button><button class="btn" data-go="CORR" title="Korelasi antar aset">CORR</button>
-      <button class="btn" data-go="FLOW" title="Duit lagi masuk ke mana">FLOW</button><button class="btn" data-go="RRG" title="Siapa yang lagi kuat">RRG</button><button class="btn" data-go="SIM" title="Kalau BTC turun, lo gimana">SIM</button><button class="btn" data-go="LPH" title="LP lo dibanding HODL">LPH</button>
+      <button class="btn" data-go="FLOW" title="Duit lagi masuk ke mana">FLOW</button><button class="btn" data-go="RRG" title="Siapa yang lagi kuat">RRG</button><button class="btn" data-go="SIM" title="Kalau BTC turun, lo gimana">SIM</button><button class="btn" data-go="ASIM" title="Berapa yang boleh dibeli, jual di mana">ASIM</button><button class="btn" data-go="LPH" title="LP lo dibanding HODL">LPH</button>
     </div>
   </section>
   <div id="term" aria-live="off"></div>
@@ -78,7 +78,7 @@ const Term = (() => {
 "use strict";
 const $ = (id) => document.getElementById(id), ok = Number.isFinite;
 const { usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy, forget } = Hub.ui;
-const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX", FED: "Peluang keputusan The Fed", YLD: "Yield US Treasury", CORR: "Korelasi antar aset", FLOW: "Duit lagi masuk ke mana", RRG: "Siapa yang lagi kuat", SIM: "Simulasi harta lo", LPH: "LP lo dibanding HODL", CARI: "Cari koin, token, atau kontrak" };
+const FUNCS = { PORT: "Portofolio dan P&L lo", FUND: "Funding antar bursa", OPT: "Opsi Deribit", LIQ: "Likuidasi OKX", FED: "Peluang keputusan The Fed", YLD: "Yield US Treasury", CORR: "Korelasi antar aset", FLOW: "Duit lagi masuk ke mana", RRG: "Siapa yang lagi kuat", SIM: "Simulasi harta lo", ASIM: "Berapa yang boleh dibeli", LPH: "LP lo dibanding HODL", CARI: "Cari koin, token, atau kontrak" };
 const ARGS = { OPT: "BTC", SIM: "-30,0,30", LPH: "90", CARI: "BTC" }, SHAPE = { OPT: /^[A-Z]+$/, SIM: /^(EP:[\d-]+|-?\d+(\.\d+)?(,-?\d+(\.\d+)?){0,2})$/, LPH: /^\d+$/, CARI: /^.{2,80}$/ };
 const TFS = ["15m", "1h", "4h", "1d"], TFNAME = { "15m": "15M", "1h": "1J", "4h": "4J", "1d": "1H" };
 let symbols = ["BTC", "HYPE", "SOL", "ETH"], cur = null, d = null, seq = 0, timer, fullAt = 0, chart = null, lib = null, expiry = null, sort = "oi", port = null, portAt = 0, span = "month", pair = ["BTC", "NASDAQ"], win = "90";
@@ -144,7 +144,7 @@ function draw() {
   age();
   if (d.kind === "asset") return drawAsset();
   dropChart();
-  if (d.kind === "port") portScreen(); else if (d.kind === "sim") simScreen(); else if (LAB[d.kind]) $("term").innerHTML = LAB[d.kind](); else if (d.kind === "cari") $("term").innerHTML = found(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else if (d.kind === "fed") $("term").innerHTML = fed(); else if (d.kind === "yld") $("term").innerHTML = yld(); else if (d.kind === "corr") $("term").innerHTML = corr(); else $("term").innerHTML = liq();
+  if (d.kind === "port") portScreen(); else if (d.kind === "sim") simScreen(); else if (d.kind === "asim") asimScreen(); else if (LAB[d.kind]) $("term").innerHTML = LAB[d.kind](); else if (d.kind === "cari") $("term").innerHTML = found(); else if (d.kind === "fund") $("term").innerHTML = fund(); else if (d.kind === "opt") $("term").innerHTML = opt(); else if (d.kind === "fed") $("term").innerHTML = fed(); else if (d.kind === "yld") $("term").innerHTML = yld(); else if (d.kind === "corr") $("term").innerHTML = corr(); else $("term").innerHTML = liq();
 }
 
 /* ---------- Layar aset ---------- */
@@ -425,7 +425,7 @@ document.addEventListener("click", (e) => {
 });
 $("term-form").onsubmit = (e) => { e.preventDefault(); if (go2($("term-in").value)) { $("term-in").value = ""; $("term-in").blur(); } };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
-if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ", "FED", "YLD", "CORR", "FLOW", "RRG", "SIM", "LPH").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
+if (!STATIC_MODE) api("symbols").then((r) => { symbols = r.symbols; $("term-list").innerHTML = symbols.slice(0, 60).concat("PORT", "FUND", "OPT", "LIQ", "FED", "YLD", "CORR", "FLOW", "RRG", "SIM", "ASIM", "LPH").map((s) => '<option value="' + esc(s) + '">').join(""); }).catch(() => {});
 if (!STATIC_MODE) setTimeout(flowStrip, 4000);
 /* Buat palette: ketik kode, langsung ada di urutan pertama. */
 const suggest = (t) => { const c = parse(t); return c ? [[(FUNCS[c.code] ? c.code + " · " + FUNCS[c.code] + (c.arg ? " " + c.arg : "") : c.code + " · layar aset" + (c.arg ? " " + TFNAME[c.arg] : "")), "terminal", () => go2(t)]] : []; };

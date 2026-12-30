@@ -112,6 +112,31 @@ class BriefingState:
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, name="briefing-refresher", daemon=True)
         self._thread.start()
+        threading.Thread(target=self._watch, name="asim-watch", daemon=True).start()
+
+    def _watch(self) -> None:
+        """Pantau batas rugi dan target di ASIM tiap lima menit. Yang gagal terkirim dicoba lagi di putaran berikutnya."""
+        from cryptomonitor import asym
+        from cryptomonitor.briefing_alerts import _tg_creds, send_telegram_message
+
+        while not self._stop.is_set():
+            try:
+                news = asym.check(self.db_path)
+                if news:
+                    conn = connect(self.db_path)
+                    try:
+                        creds = _tg_creds(get_settings(conn, self.cfg))
+                    finally:
+                        conn.close()
+                    if all(creds):
+                        ok, detail = send_telegram_message(*creds, asym.message(news))
+                        if ok:
+                            asym.told(self.db_path, [r["id"] for r in news])
+                        else:
+                            print(f"[asim] Telegram gagal: {detail.split(':')[0]}", file=sys.stderr, flush=True)
+            except Exception as exc:
+                print(f"[asim] pantauan gagal: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._stop.wait(300)
 
     def stop_background(self) -> None:
         self._stop.set()
@@ -354,8 +379,8 @@ def make_handler(state: BriefingState):
                 started = wire.schedule(force=True)
                 self._send_json({"accepted": True, "refreshing": wire.busy, "coalesced": not started}, 202)
                 return
-            if path in ("/api/term/port", "/api/term/sim"):
-                from . import portfolio, simulate
+            if path in ("/api/term/port", "/api/term/sim", "/api/term/asim"):
+                from . import asym, portfolio, simulate
 
                 if not same_origin(self.headers):
                     self._send_json({"error": "forbidden"}, 403)
@@ -364,14 +389,14 @@ def make_handler(state: BriefingState):
                     body = self._read_json_body()
                     if not isinstance(body, dict):
                         raise ValueError
-                    self._send_json({"ok": True, "message": (portfolio.update if path.endswith("port") else simulate.save)(state.db_path, body)})
+                    self._send_json({"ok": True, "message": {"port": portfolio.update, "sim": simulate.save, "asim": asym.save}[path.rsplit("/", 1)[1]](state.db_path, body)})
                 except portfolio.BadInput as exc:
                     self._send_json({"error": "bad_input", "message": str(exc)}, HTTPStatus.BAD_REQUEST)
                 except ValueError:
                     self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
                 except Exception as exc:
                     print(f"[terminal] port: {type(exc).__name__}", file=sys.stderr, flush=True)
-                    self._send_json({"error": "failed", "message": "Harga Hyperliquid lagi nggak kebaca, belum kesimpan."}, HTTPStatus.BAD_GATEWAY)
+                    self._send_json({"error": "failed", "message": "Harganya lagi nggak kebaca, belum kesimpan."}, HTTPStatus.BAD_GATEWAY)
                 return
             if path == "/api/refresh":
                 snap = state.get_snapshot(force_fast=True, force_slow=True)

@@ -20,6 +20,9 @@ LAB_CSS = r"""
 .sim-ctl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; } @media (max-width: 700px) { .sim-ctl { grid-template-columns: minmax(0, 1fr); } }
 .sim-ctl label { font-size: 13px; font-weight: 650; color: var(--ink-2); display: block; } .sim-ctl label b { float: right; font: 780 15px var(--mono); color: var(--ink); } .sim-ctl input { width: 100%; margin: 0; min-height: 34px; accent-color: var(--rule); }
 @media (max-width: 780px) { .rrg .pt { width: 44px; height: 44px; } .sim-ctl input { min-height: 44px; } }
+.as-act { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; } .as-act div { background: var(--surface-alt); border-radius: 10px; padding: 9px 10px; } .as-act span { display: block; font-size: 12px; color: var(--ink-2); } .as-act b { font: 750 15px var(--mono); overflow-wrap: anywhere; }
+.as-bar { position: relative; height: 14px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; margin: 32px 0 10px; } .as-bar i { position: absolute; top: 0; height: 100%; min-width: 8px; border-radius: 8px; background: var(--blue); } .as-bar u { position: absolute; top: -6px; height: 24px; width: 2px; background: var(--ink); } .as-bar em { position: absolute; top: -26px; transform: translateX(-50%); font: 650 12px var(--mono); white-space: nowrap; }
+.as-loss strong { white-space: nowrap; } .as-loss { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; } #as-top .seg { display: flex; } #as-top .seg button { flex: 1; min-height: 44px; }
 .lab-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 """
 
@@ -101,6 +104,37 @@ document.addEventListener("input", (e) => { if (e.target.id === "sm-btc" || e.ta
 document.addEventListener("change", (e) => { if (e.target.id === "sm-btc" || e.target.id === "sm-idr") go2("SIM " + simArg()); });
 document.addEventListener("submit", async (e) => { if (e.target.id !== "sm-form") return; e.preventDefault(); const b = e.target.querySelector(".btn-primary"); b.disabled = true; document.activeElement?.blur(); await send(Object.fromEntries(new FormData(e.target)), "sim"); if (b.isConnected) b.disabled = false; });
 
+/* ---------- ASIM ---------- */
+let asT = 75;
+const asRp = (x) => "Rp" + (Math.round(x * 10) / 10).toLocaleString("id-ID") + " jt", asRisk = () => { const v = $("as-risk"); return Math.max(0, +(v ? v.value : d.risk ?? 10) || 0); };
+const ASSHELL = '<section class="card" id="as-top"></section><div class="t-three" id="as-cards"></div><section class="card" id="as-bets"></section><section class="card" id="as-note"></section>';
+function asimCards() {
+  const R = asRisk(), need = Math.round(100 * d.loss / (d.loss + asT)), open = new Set([...document.querySelectorAll("#as-cards details[open]")].map((x) => x.dataset.k));
+  $("as-all").textContent = "-" + asRp(R * d.cards.length); document.querySelectorAll("[data-ast]").forEach((b) => { b.classList.toggle("active", +b.dataset.ast === asT); b.setAttribute("aria-pressed", +b.dataset.ast === asT); });
+  put("as-cards", d.cards.map((c) => {
+    const [lo, hi] = c.odds[asT], gap = lo - need, tag = c.young ? ["DATA KURANG", "amber"] : gap >= d.room ? ["ADA RUANG", "green"] : gap > 0 ? ["TIPIS", "amber"] : ["JANGAN", "red"], z = c.zone, who = c.peer === "saham" ? "saham lain" : "koin lain", num = (x, k) => x.toLocaleString("id-ID", { maximumFractionDigits: k });
+    return '<section class="card">' + head(esc(c.symbol), "blue", badge(...tag)) + '<div class="muted" style="font-family:var(--mono)">' + usd(c.price) + '</div><div class="as-act"><div><span>Beli maksimal</span><b>' + asRp(R * 100 / d.loss >= 10 ? Math.floor(R * 100 / d.loss) : Math.floor(R * 1000 / d.loss) / 10) + '</b></div><div><span>Jual rugi</span><b class="down">' + usd(c.price && c.price * (1 - d.stop / 100)) + '</b></div><div><span>Target</span><b class="up">' + usd(c.price && c.price * (1 + asT / 100)) + "</b></div></div>" +
+      '<div class="as-bar" role="img" aria-label="Impas ' + need + " persen, peluang realistis " + lo + " sampai " + hi + ' persen"><i style="left:' + lo + "%;width:" + (hi - lo) + '%"></i><u style="left:' + need + '%"></u><em style="left:' + need + '%">impas ' + need + "%</em></div>" +
+      '<div class="kv"><span>Peluang realistis</span><strong>' + (c.young ? "sekitar " + lo + "%" : lo + "–" + hi + "%") + '</strong></div><div class="kv"><span>Jarak dari impas</span><strong>' + (gap > 0 ? "+" : "") + gap + " poin</strong></div>" + (c.young ? '<p class="note">Riwayatnya baru ' + num(c.years, 0) + " tahun, jadi angkanya kebanyakan dari " + who + ".</p>" : "") +
+      (z ? '<details class="fold" data-k="' + c.symbol + '"' + (open.has(c.symbol) ? " open" : "") + "><summary>Zona harga: " + (z.by === "mvrv" ? "MVRV " + num(z.x, 2) : num(-z.x * 100, 0) + "% di bawah puncak") + '</summary><p style="margin:0 0 6px">' + (z.n ? "Di " + c.symbol + " sendiri, zona ini berhasil " + z.win + " dari " + z.n + " pembelian bulanan, tapi banyak yang dari periode yang sama." : c.symbol + " belum punya riwayat di zona ini.") + "</p><p>Di " + z.peers + " " + who + ", zona yang sama berhasil " + z.peer + "%. Beli kapan aja: " + z.base + '%.</p><p class="note">Cuma konteks. Nggak ngubah peluang di atas.</p></details>' : '<p class="note">Zona harga lagi nggak kebaca.</p>') + "</section>";
+  }).join(""));
+}
+function asimScreen() {
+  if (!$("as-top")) { forget("as-"); $("term").innerHTML = ASSHELL;
+    put("as-top", head("BERAPA YANG BOLEH DIBELI", "red", copyBtn) + '<div class="sim-ctl"><label>Rugi maksimal per taruhan (juta rupiah)' + (d.risk ? "" : ", contoh") + '<input class="inp" id="as-risk" type="number" inputmode="decimal" min="0" step="any" value="' + (d.risk ?? 10) + '" style="margin-top:4px"></label><div><div style="font-size:13px;font-weight:650;color:var(--ink-2);margin-bottom:4px">Target untung, jual rugi di -' + d.stop + '%</div><span class="seg" role="group" aria-label="Target untung">' + [50, 75, 100].map((x) => '<button type="button" data-ast="' + x + '">+' + x + "%</button>").join("") + '</span></div></div><div class="as-loss"><span>Kalau ketiganya kena batas rugi</span><strong class="down" id="as-all"></strong></div>'); }
+  asimCards();
+  const B = d.bets, run = B.filter((b) => b.state === "jalan"), risk = run.reduce((a, b) => a + (b.idr || 0) * d.loss / 100, 0), ST = { jalan: ["DIPANTAU", "blue"], rugi: ["KENA BATAS RUGI", "red"], target: ["KENA TARGET", "green"] };
+  const editing = $("as-bets").contains(document.activeElement) && document.activeElement.matches("input,select");
+  if (!editing) put("as-bets", head("TARUHAN YANG DIPANTAU", "green", run.length ? run.length + " jalan" : "") + (B.length ? B.map((b) => '<div class="port-row"><span><b>' + esc(b.symbol) + "</b> beli " + usd(b.entry) + (b.idr ? ", " + asRp(b.idr) : "") + "<br><small>Jual rugi " + usd(b.stop) + ", target " + usd(b.goal) + (b.state === "jalan" ? ", sekarang " + usd(b.price) : ", " + day(b.hit_at)) + "</small></span><span>" + badge(...ST[b.state]) + ' <button type="button" class="lnk" data-asdel="' + b.id + '" aria-label="Hapus ' + esc(b.symbol) + '">Hapus</button></span></div>').join("") : none("Belum ada. Kalau udah beli, catat di sini biar batas rugi dan targetnya dipantau.")) +
+    (risk ? '<div class="as-loss"><span>Kalau semua yang jalan kena batas rugi</span><strong class="down">-' + asRp(risk) + "</strong></div>" : "") +
+    '<form id="as-form"><div class="fields"><label>Aset<select name="symbol">' + d.cards.map((c) => "<option>" + esc(c.symbol) + "</option>").join("") + '</select></label><label>Harga beli ($)<input name="entry" type="number" inputmode="decimal" min="0" step="any" required></label><label>Jumlah (juta rupiah)<input name="idr" type="number" inputmode="decimal" min="0" step="any" placeholder="boleh kosong"></label></div><button class="btn btn-primary">Catat dan pantau</button></form><p class="note">Targetnya ikut pilihan di atas. Dicek tiap 5 menit selama server nyala, dan dikabarin lewat Telegram kalau sudah diisi di Pengaturan. The Wire nggak pernah jual atau beli.</p>');
+  const L = d.log; put("as-note", head("CARA BACA", "violet") + '<p style="margin:0">Garis tegak: peluang minimal biar impas. Kotak biru: perkiraan realistis dari riwayat aset itu dan puluhan aset sejenis. ADA RUANG artinya ujung kirinya minimal ' + d.room + ' poin di atas garis, bukan ajakan beli.</p><p class="note">Impas dihitung pakai rugi rata-rata ' + d.loss + "%, karena harga sering loncat lewat batas. Pajak dan ongkos belum masuk. Banyak aset yang sudah mati nggak ikut kehitung, jadi peluang aslinya bisa lebih rendah. Studi " + ID(d.as_of) + ". Aturan DCA v2 nggak berubah.</p>" +
+    '<p class="note"><b>Catatan tebakan:</b> tiap minggu The Wire nyatet harga ketiganya buat ngetes angka ini. ' + (L.done ? L.win + " dari " + L.done + " yang selesai kena target +75%, " + L.open + " masih jalan." : L.open + " masih jalan, belum ada yang selesai.") + "</p>");
+}
+document.addEventListener("input", (e) => { if (e.target.id === "as-risk") asimCards(); });
+document.addEventListener("change", (e) => { if (e.target.id === "as-risk" && asRisk() > 0) send({ do: "risk", risk: asRisk() }, "asim"); });
+document.addEventListener("submit", async (e) => { if (e.target.id !== "as-form") return; e.preventDefault(); const f = e.target, b = f.querySelector(".btn-primary"); b.disabled = true; document.activeElement?.blur(); if (await send({ do: "add", target: asT, ...Object.fromEntries(new FormData(f)) }, "asim")) $("as-form")?.reset(); if (b.isConnected) b.disabled = false; });
+
 /* ---------- LPH ---------- */
 function lph() {
   const x = d.total, S = d.sure, seg = '<span class="seg">' + d.windows.map((w) => '<button type="button" class="' + (w === d.days ? "active" : "") + '" data-go="LPH ' + w + '">' + (w === 365 ? "Setahun" : w + " hari") + "</button>").join("") + "</span>";
@@ -118,6 +152,7 @@ document.addEventListener("click", (e) => {
   const c = (k) => e.target.closest("[data-" + k + "]"), a = c("rg"), b = c("rb"), s = c("rs"), w = c("days");
   if (a) { rg = a.dataset.rg; rs = null; } if (b) rb = b.dataset.rb; if (s) rs = rs === s.dataset.rs ? null : s.dataset.rs;
   if ((a || b || s) && d?.kind === "rrg") draw();
+  const t = c("ast"), x = c("asdel"); if (t) { asT = +t.dataset.ast; asimCards(); } if (x) send({ do: "del", id: +x.dataset.asdel }, "asim");
   if (w) { document.querySelectorAll("[data-days]").forEach((x) => x.classList.toggle("active", x === w)); go2("SIM " + simArg()); }
 });
 """

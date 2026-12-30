@@ -245,13 +245,10 @@ function coinMiniCard(parent, c, detailed = false) {
   // Row 2: Price
   text(box, `$${px(c.px)}`, detailed ? 13.5 : 12.5, C.ink, "monoBold");
 
-  // Row 3: 24h delta + optional EV
+  // Row 3: 24h delta 
   const mid = row(box, 3);
   text(mid, pct(c.chg24), detailed ? 9 : 8.5, signTone(c.chg24), "semibold");
   mid.addSpacer();
-  if (c.ev != null) {
-    text(mid, `EV${c.ev >= 0 ? "+" : ""}${Math.round(c.ev)}%`, 7.5, c.ev > 5 ? C.green : c.ev < 0 ? C.red : C.dim, "semibold");
-  }
 
   // Row 4 (detailed): DCA Z1 distance or cycle zone
   if (detailed) {
@@ -265,9 +262,6 @@ function coinMiniCard(parent, c, detailed = false) {
       text(bot, c.dd != null ? `DD -${Math.abs(c.dd).toFixed(0)}%` : "–", 7.5, C.muted);
     }
     bot.addSpacer();
-    if (c.pi_score != null) {
-      text(bot, `PI ${c.pi_score}`, 7.5, tone(c.pi_tone), "semibold");
-    }
   }
   return box;
 }

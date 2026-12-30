@@ -14,6 +14,7 @@ from cryptomonitor import radar_wire as w
 from cryptomonitor import terminal
 from cryptomonitor.briefing_server import BriefingState, make_handler
 from cryptomonitor.lib import load_config
+from cryptomonitor import asym
 from cryptomonitor import portfolio
 from cryptomonitor import simulate
 from cryptomonitor.briefing_data import save_settings
@@ -179,7 +180,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "go/FLOW", "go/RRG", "go/SIM", "go/LPH", "go/CARI/pepe", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "go/FLOW", "go/RRG", "go/SIM", "go/ASIM", "go/LPH", "go/CARI/pepe", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""async () => {
  /* Warna tombol berubah lewat transisi 0,15 detik. Ukur warna akhirnya, bukan warna di tengah jalan. */
@@ -282,6 +283,7 @@ def main():
         portfolio.update(state.db_path, dict(action="buy", symbol="BTC", qty=0.25, price=56000, place="Cold wallet dengan nama yang lumayan panjang"))
         portfolio.update(state.db_path, dict(action="set", symbol="PEPE", qty=90000000, place="Exchange"))
         simulate.save(state.db_path, dict(idr_cash=150e6, ihsg=200e6, lp_sol_usd=3000, lp_hype_coin=2000, range=15))
+        asym.save(state.db_path, dict(do="add", symbol="BTC", entry=asym.quote("BTC")["price"], target=75, idr=30))
         finder_db(Path(tmp) / "wallets.db", WALLET)
         conn = connect(state.db_path)
         save_settings(conn, dict(dlmm_wallet="ContohWalletSolana", evm_lp_wallet=WALLET, elysium_wallet_db=str(Path(tmp) / "wallets.db")))
