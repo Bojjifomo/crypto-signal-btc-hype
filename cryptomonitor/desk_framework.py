@@ -1,10 +1,9 @@
 """Top 1% Investor Desk Guardrails (stdlib only, 0 API keys).
 
-Provides four analytical guardrails for the Morning & LP Desk:
+Provides three analytical guardrails for the Morning & LP Desk:
 1. Bond Market Regime Guard (US10Y, DXY, VIX via Yahoo Finance chart API, fail-open).
 2. LP Expectancy, Payoff Asymmetry, Recovery Math & Investor-A Trap detector.
-3. Priced-In Meter (0-100) & 3-Scenario Expected Value (Bull / Base / Bear).
-4. Volatility Triage ("What Actually Changed?") with 3 mandatory decision questions.
+3. Volatility Triage ("What Actually Changed?") with 3 mandatory decision questions.
 """
 from __future__ import annotations
 
@@ -281,121 +280,7 @@ def compute_lp_expectancy(trades: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 3. Priced-In Meter & 3-Scenario Expected Value
-# ---------------------------------------------------------------------------
-
-def compute_expected_value(scenarios: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Compute probability-weighted 3-scenario expected return and priced-in flag."""
-    keys = ("bull", "base", "bear")
-    raw: dict[str, tuple[float, float]] = {}
-    for k in keys:
-        sc = (scenarios or {}).get(k) or {}
-        p = max(0.0, _to_float(sc.get("prob")) or 0.0)
-        ret = _to_float(sc.get("return_pct")) or 0.0
-        raw[k] = (p, ret)
-
-    total_p = sum(p for p, _ in raw.values())
-    if total_p <= 0.0:
-        norm = {k: (1.0 / 3.0, raw[k][1]) for k in keys}
-    else:
-        norm = {k: (raw[k][0] / total_p, raw[k][1]) for k in keys}
-
-    ev = round(sum(p * ret for p, ret in norm.values()), 2)
-    priced_in = ev <= 0.0
-
-    if ev >= 10.0:
-        verdict = "POSITIVE EV · ATTRACTIVE"
-    elif ev > 0.0:
-        verdict = "SLIGHT POSITIVE EV"
-    elif ev >= -5.0:
-        verdict = "NEUTRAL · PRICED-IN"
-    else:
-        verdict = "NEGATIVE EV · TRIM / WAIT"
-
-    return {
-        "expected_return_pct": ev,
-        "priced_in": priced_in,
-        "verdict": verdict,
-        "scenarios": {
-            k: {"prob": round(p, 4), "return_pct": round(ret, 2)}
-            for k, (p, ret) in norm.items()
-        },
-    }
-
-
-def compute_priced_in_meter(symbol: str, asset: dict[str, Any] | None) -> dict[str, Any]:
-    """Combine range position, drawdown, funding APR, and 7d momentum into a 0-100 Priced-In score + 3-scenario EV."""
-    a = asset if isinstance(asset, dict) else {}
-    parts: list[tuple[float, float]] = []  # (component_score_0_100, weight)
-
-    pos_90d = _to_float(a.get("range_90d_pos_pct"))
-    if pos_90d is not None:
-        parts.append((max(0.0, min(100.0, pos_90d)), 0.35))
-
-    dd = _to_float(a.get("drawdown_pct"))
-    if dd is None:
-        dd = _to_float(a.get("drawdown_52w_pct"))
-    if dd is not None:
-        # 0% drawdown -> 100 (extended), >=50% drawdown -> 0 (deeply discounted)
-        dd_abs = abs(dd)
-        dd_score = max(0.0, min(100.0, 100.0 - dd_abs * 2.0))
-        parts.append((dd_score, 0.35))
-
-    funding = _to_float(a.get("funding_apr"))
-    if funding is not None:
-        # -20% APR -> 0, +10% APR -> 50, +60% APR -> 100
-        f_score = max(0.0, min(100.0, ((funding + 20.0) / 80.0) * 100.0))
-        parts.append((f_score, 0.15))
-
-    chg_7d = _to_float(a.get("change_7d"))
-    if chg_7d is not None:
-        # -25% -> 0, 0% -> 50, +25% -> 100
-        c_score = max(0.0, min(100.0, 50.0 + chg_7d * 2.0))
-        parts.append((c_score, 0.15))
-
-    if parts:
-        w_sum = sum(w for _, w in parts)
-        score = round(sum(s * w for s, w in parts) / w_sum, 1)
-    else:
-        score = 50.0
-
-    if score <= 30.0:
-        label = "DISCOUNTED · FEAR"
-        tone = "green"
-        scenarios = {
-            "bull": {"prob": 0.35, "return_pct": 35.0},
-            "base": {"prob": 0.45, "return_pct": 12.0},
-            "bear": {"prob": 0.20, "return_pct": -18.0},
-        }
-    elif score >= 75.0:
-        label = "PRICED-IN · EXTENDED"
-        tone = "red"
-        scenarios = {
-            "bull": {"prob": 0.20, "return_pct": 15.0},
-            "base": {"prob": 0.40, "return_pct": 0.0},
-            "bear": {"prob": 0.40, "return_pct": -22.0},
-        }
-    else:
-        label = "BALANCED"
-        tone = "amber"
-        scenarios = {
-            "bull": {"prob": 0.30, "return_pct": 25.0},
-            "base": {"prob": 0.45, "return_pct": 6.0},
-            "bear": {"prob": 0.25, "return_pct": -16.0},
-        }
-
-    ev = compute_expected_value(scenarios)
-    return {
-        "symbol": str(symbol).upper(),
-        "score": score,
-        "label": label,
-        "tone": tone,
-        "ev": ev,
-    }
-
-
-# ---------------------------------------------------------------------------
-# 4. Volatility Triage ("What Actually Changed?")
+# 3. Volatility Triage ("What Actually Changed?")
 # ---------------------------------------------------------------------------
 
 def evaluate_volatility_triage(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:

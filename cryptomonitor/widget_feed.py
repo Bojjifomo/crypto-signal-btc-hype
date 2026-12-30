@@ -61,10 +61,8 @@ def _zone(z: Any) -> dict | None:
     return {"lo": _num(z.get("low"), 2), "hi": _num(z.get("high"), 2), "dist": _num(z.get("dist_pct"), 1)}
 
 
-def _coin(sym: str, h: dict, core_asset: dict, priced_in: dict | None = None, bottom: dict | None = None) -> dict:
-    pi = priced_in if isinstance(priced_in, dict) else {}
+def _coin(sym: str, h: dict, core_asset: dict, bottom: dict | None = None) -> dict:
     bo = bottom if isinstance(bottom, dict) else {}
-    ev = pi.get("ev") if isinstance(pi.get("ev"), dict) else {}
     out = {
         "sym": sym,
         "px": _num(h.get("price"), 4 if (h.get("price") or 0) < 1 else 2),
@@ -78,11 +76,6 @@ def _coin(sym: str, h: dict, core_asset: dict, priced_in: dict | None = None, bo
         "lp_tone": _tone(h.get("lp_tone")),
         "dca1": _zone(h.get("dca_zone_1")),
     }
-    if pi.get("score") is not None:
-        out["pi_score"] = int(pi["score"])
-        out["pi_tone"] = _tone(pi.get("tone"))
-    if ev.get("expected_return_pct") is not None:
-        out["ev"] = _num(ev.get("expected_return_pct"), 1)
     if bo.get("score") is not None:
         out["bo_score"] = int(bo["score"])
         out["bo_hit"] = bool(bo.get("is_outlier_bottom"))
@@ -100,7 +93,6 @@ def _morning(snapshot: dict) -> dict:
     holdings = snapshot.get("holdings") or {}
     core = snapshot.get("core") or {}
     core_assets = core.get("assets") or {}
-    priced_in = snapshot.get("priced_in") or {}
     bottoms = snapshot.get("bottom_outliers") or {}
     regime = _data(snapshot, "regime")
     macro = _data(snapshot, "macro")
@@ -116,7 +108,7 @@ def _morning(snapshot: dict) -> dict:
         "posture_tone": _tone(ex.get("tone")),
         "headline": _short(ex.get("headline"), 110),
         "coins": [
-            _coin(s, holdings.get(s) or {}, core_assets.get(s) or {}, priced_in.get(s), bottoms.get(s))
+            _coin(s, holdings.get(s) or {}, core_assets.get(s) or {}, bottoms.get(s))
             for s in _COINS if holdings.get(s) or core_assets.get(s)
         ],
         "nvda": {"px": _num(nvda.get("price"), 2), "chg24": _num(nvda.get("change_24h"), 1)} if nvda.get("price") else None,

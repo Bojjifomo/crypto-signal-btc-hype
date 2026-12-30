@@ -2191,7 +2191,6 @@ def build_briefing_snapshot(
         from cryptomonitor.bottom_outlier import evaluate_bottom_outlier
         from cryptomonitor.briefing_ihsg import fetch_ihsg_desk
         from cryptomonitor.desk_framework import (
-            compute_priced_in_meter,
             evaluate_volatility_triage,
             fetch_bond_regime,
         )
@@ -2361,11 +2360,6 @@ def build_briefing_snapshot(
                     digest_parts.append(f"SOL {ch['vol_chg_7d']:+.0f}% 7d")
             return " · ".join(digest_parts)
 
-        priced_in = {
-            sym: guard(f"priced_in {sym}", lambda sym=sym, d=d: compute_priced_in_meter(sym, d), {})
-            for sym, d in (*((k, holdings.get(k)) for k in ("BTC", "HYPE", "SOL")), ("NVDA", nvda), ("IHSG", ihsg_data.get("ihsg") or {}))
-        }
-
         bottom_outliers = {
             sym: guard(f"outlier {sym}", lambda sym=sym: evaluate_bottom_outlier(sym, holdings.get(sym)), {})
             for sym in ("BTC", "HYPE", "SOL")
@@ -2412,7 +2406,6 @@ def build_briefing_snapshot(
             "ihsg": ihsg_data,
             "bond_regime": bond_regime,
             "venue_safety": venue_safety,
-            "priced_in": priced_in,
             "bottom_outliers": bottom_outliers,
             "airdrop_radar": airdrop_radar,
             "betas": betas,

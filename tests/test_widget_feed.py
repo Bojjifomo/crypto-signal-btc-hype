@@ -42,10 +42,6 @@ def _snapshot() -> dict:
                         {"symbol": "ASII", "price": 5000, "change_1d": 0.1}],
         },
         "bond_regime": {"label": "ELEVATED YIELDS", "tone": "amber", "us10y": 4.32, "us10y_5d_bps": 12.0, "dxy": 106.4, "vix": 21.5, "stress": False, "lp_range_advice": "MODERATE RANGE"},
-        "priced_in": {
-            "BTC": {"score": 32, "label": "BALANCED", "tone": "green", "ev": {"expected_return_pct": 14.5}},
-            "HYPE": {"score": 22, "label": "DISCOUNTED · FEAR", "tone": "green", "ev": {"expected_return_pct": 21.0}},
-        },
         "venue_safety": {
             "usdc_price": 0.9999,
             "overall_status": "WATCH / REDUCE",
@@ -99,7 +95,6 @@ def test_build_desk_widget_core_fields():
     assert [c["sym"] for c in m["coins"]] == ["BTC", "HYPE", "SOL"]
     btc, hype = m["coins"][0], m["coins"][1]
     assert btc["dca1"] == {"lo": 78000.0, "hi": 80000.0, "dist": -6.1}
-    assert btc["ev"] == 14.5 and btc["pi_score"] == 32
     assert hype["guard_dist"] == 2.0 and hype["invalid"] is False and hype["bo_hit"] is True
     assert m["fng"]["v"] == 28 and m["dca"]["days"] == 7
     assert m["macro"]["next"] == "CPI m/m" and m["macro"]["hours"] == 13.5

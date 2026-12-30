@@ -93,6 +93,9 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   gambaran keadaan sekarang, belum ada yang kebukti bisa nebak harga.
   `SIM -30,5` harta lo kalau BTC turun 30% dan dolar naik 5% terhadap rupiah, atau ulangi kejadian asli kayak Maret 2020.
   Isinya dari PORT, ditambah rupiah, saham, dan LP yang lo catat di layarnya (disimpan lokal).
+  `ASIM` berapa yang boleh dibeli di BTC, HYPE, atau NVDA kalau rugi maksimalnya sudah ditentukan, plus batas rugi, target, dan
+  peluang realistisnya. Taruhan yang dicatat dipantau tiap 5 menit dan dikabarin lewat Telegram waktu kena. Angkanya dari
+  `scripts/asym_study.py`, bisa dihitung ulang kapan aja (sekitar 10 detik, tanpa API key). Gantiin meteran Priced-In yang lama.
   `LPH` hasil LP lo dibanding kalau tokennya didiemin, dari posisi yang sudah ditutup. Wallet diisi di Pengaturan.
   Bacaannya pakai aturan tetap yang belum di-backtest, dan nggak mengubah aturan DCA v2.
   Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
@@ -100,6 +103,7 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap
   python3 -m cryptomonitor term PORT          # portofolio, tanpa alamat wallet
   python3 -m cryptomonitor term SIM -30,5     # simulasi harta lo
+  python3 -m cryptomonitor term ASIM          # batas rugi, target, dan peluang
   python3 -m cryptomonitor term check         # tes langsung semua sumber, exit 1 kalau ada yang gagal
   ```
   Chart memakai [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0), disimpan di `cryptomonitor/static/`.

@@ -10,9 +10,7 @@ from unittest.mock import patch
 from cryptomonitor.briefing_alerts import evaluate_alert_triggers
 from cryptomonitor.briefing_conclusions import format_cli_digest
 from cryptomonitor.desk_framework import (
-    compute_expected_value,
     compute_lp_expectancy,
-    compute_priced_in_meter,
     evaluate_bond_regime,
     evaluate_volatility_triage,
     fetch_bond_regime,
@@ -108,35 +106,6 @@ def test_recovery_math_and_lp_expectancy():
     assert exp2["payoff_ratio"] == 3.5
     assert exp2["expectancy_usd"] == 37.5
     assert exp2["verdict"] == "ASYMMETRIC EDGE"
-
-
-def test_priced_in_meter_and_expected_value():
-    ev_pos = compute_expected_value({
-        "bull": {"prob": 0.4, "return_pct": 40.0},
-        "base": {"prob": 0.4, "return_pct": 10.0},
-        "bear": {"prob": 0.2, "return_pct": -15.0},
-    })
-    assert ev_pos["expected_return_pct"] == 17.0
-    assert ev_pos["priced_in"] is False
-    assert ev_pos["verdict"] == "POSITIVE EV · ATTRACTIVE"
-
-    ev_neg = compute_expected_value({
-        "bull": {"prob": 0.2, "return_pct": 10.0},
-        "base": {"prob": 0.3, "return_pct": 0.0},
-        "bear": {"prob": 0.5, "return_pct": -20.0},
-    })
-    assert ev_neg["expected_return_pct"] == -8.0
-    assert ev_neg["priced_in"] is True
-    assert ev_neg["verdict"] == "NEGATIVE EV · TRIM / WAIT"
-
-    fear = compute_priced_in_meter("BTC", {"range_90d_pos_pct": 12, "drawdown_pct": 45, "funding_apr": -5, "change_7d": -18})
-    assert fear["score"] <= 30
-    assert fear["label"] == "DISCOUNTED · FEAR"
-    assert fear["ev"]["expected_return_pct"] > 0
-
-    ext = compute_priced_in_meter("HYPE", {"range_90d_pos_pct": 95, "drawdown_pct": 2, "funding_apr": 50, "change_7d": 22})
-    assert ext["score"] >= 75
-    assert ext["label"] == "PRICED-IN · EXTENDED"
 
 
 def test_volatility_triage_triggers_and_questions():
