@@ -180,3 +180,41 @@ def test_cli(capsys):
 def test_check_reports_a_broken_source(monkeypatch, capsys):
     monkeypatch.setattr(t, "options", lambda s: 1 / 0)
     assert main(["term", "check"]) == 1 and "GAGAL Deribit opsi BTC" in capsys.readouterr().out
+
+
+def test_search_finds_coins_pools_and_says_what_failed(monkeypatch):
+    pool = dict(chainId="solana", dexId="meteora", url="https://dexscreener.com/solana/p", baseToken=dict(address="Abc", symbol="PEPE", name="Pepe"),
+                quoteToken=dict(symbol="SOL"), priceUsd="0.5", liquidity=dict(usd=10))
+    urls = []
+
+    def get(url, body=None):
+        urls.append(url)
+        if "coingecko.com" in url:
+            if "/search" in url:
+                return {"coins": [{"id": "pepe"}]}
+            return [dict(id="pepe", name="Pepe", symbol="pepe", current_price=1.5, market_cap=9e6, market_cap_rank=30, total_volume=5)]
+        if "dexscreener.com" in url:
+            return {"pairs": [pool, dict(pool, liquidity=dict(usd=99), chainId="base"), dict(pool, url="javascript:x")]}
+        return fake_get(url, body)
+
+    monkeypatch.setattr(t, "get", get)
+    d = t.screen("CARI", 'pepe"&x=1/..')
+    assert d["query"] == "pepe x 1 .." and not any("&x=1" in u or '"' in u for u in urls)
+    d = t.screen("CARI", "pepe")
+    assert d["coins"][0]["symbol"] == "PEPE" and [p["chain"] for p in d["pools"]] == ["base", "solana"] and d["perp"] == "kPEPE"
+    assert "PEPE | Pepe | $1.50" in t.as_text(d)
+    assert t.screen("CARI", "x") is None and t.screen("CARI", "") is None
+
+    def half(url, body=None):
+        if "coingecko.com" in url:
+            raise OSError("down")
+        return get(url, body)
+
+    monkeypatch.setattr(t, "cache", t.Cache())
+    monkeypatch.setattr(t, "get", half)
+    d = t.screen("CARI", "pepe")
+    assert d["coins"] is None and d["pools"] and "gagal dibaca" in t.as_text(d)
+
+
+def test_a_coin_sold_per_thousand_opens_by_its_own_name():
+    assert t.resolve("PEPE") == "kPEPE"

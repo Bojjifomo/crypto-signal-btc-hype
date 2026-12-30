@@ -179,7 +179,7 @@ def fixture():
     return result, s
 
 
-VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "go/FLOW", "go/RRG", "go/SIM", "go/LPH", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
+VIEWS = ("hari-ini", "go/PORT", "go/HYPE", "go/kPEPE", "go/OPT/BTC", "go/FUND", "go/LIQ", "go/FED", "go/YLD", "go/CORR", "go/FLOW", "go/RRG", "go/SIM", "go/LPH", "go/CARI/pepe", "aset", "ihsg", "makro", "lp", "berita", "tools", "sistem")
 
 CHECK = r"""async () => {
  /* Warna tombol berubah lewat transisi 0,15 detik. Ukur warna akhirnya, bukan warna di tengah jalan. */

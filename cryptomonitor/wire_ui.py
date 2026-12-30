@@ -300,7 +300,7 @@ SYSTEM_TAB = """
 """
 
 OVERLAYS = """
-<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Kode (HYPE, PORT, OPT ETH) atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
+<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Cari koin, kontrak, berita, kode, atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
 <div id="toast" role="status" hidden></div>
 """
 
@@ -670,7 +670,7 @@ const COMMANDS = [
 ];
 let picked = 0, hits = [];
 function commands() {
-  const t = $("q").value.trim().toLowerCase(); hits = [...Term.suggest(t), ...COMMANDS.filter((c) => c[0].toLowerCase().includes(t))]; picked = Math.max(0, Math.min(picked, hits.length - 1));
+  const t = $("q").value.trim().toLowerCase(); hits = [...Term.suggest(t), ...COMMANDS.filter((c) => c[0].toLowerCase().includes(t)), ...Term.lookup($("q").value)]; picked = Math.max(0, Math.min(picked, hits.length - 1));
   $("cmds").innerHTML = hits.map((c, i) => '<button type="button" data-i="' + i + '" class="' + (i === picked ? "on" : "") + '"><span>' + esc(c[0]) + "</span><small>" + esc(c[1]) + "</small></button>").join("") || none("Nggak ketemu.");
   $("cmds").children[picked]?.scrollIntoView?.({ block: "nearest" });
 }
@@ -724,7 +724,8 @@ async function refresh() { const r = await grab("/api/wire/refresh", { method: "
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 const holding = (s) => data?.hub.holdings.find((h) => h.symbol === s), coin = (s) => data?.market.coins?.find((c) => c.symbol === s.toUpperCase());
 const newsOf = (s) => (data?.news || []).filter((r) => r.assets.includes(s) || (r.mine || []).includes("Posisi " + s));
+const headlines = (q) => { const k = q.toLowerCase(); return (data?.news || []).filter((r) => (" " + r.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ").includes(" " + k + " ")); };
 const forget = (prefix) => Object.keys(drawn).forEach((k) => k.startsWith(prefix) && delete drawn[k]);
-return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, recalc: calc, quoteIdr: () => data?.tape?.USDIDR?.value, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
+return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, headlines, recalc: calc, quoteIdr: () => data?.tape?.USDIDR?.value, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
 })();
 """

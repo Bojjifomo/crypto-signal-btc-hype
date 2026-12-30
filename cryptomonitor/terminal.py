@@ -17,6 +17,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .radar_wire import num, ssl_context
@@ -25,6 +26,8 @@ HL = "https://api.hyperliquid.xyz/info"
 OKX = "https://www.okx.com/api/v5/"
 DERIBIT = "https://www.deribit.com/api/v2/public/get_book_summary_by_currency?kind=option&currency="
 LLAMA = "https://api.llama.fi/"
+GECKO = "https://api.coingecko.com/api/v3/"
+DEX = "https://api.dexscreener.com/latest/dex/search?q="
 NO_CHART = "?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true"
 HOUR, DAY = 3600, 86400
 TF = {"15m": 900, "1h": HOUR, "4h": 4 * HOUR, "1d": DAY}
@@ -154,7 +157,8 @@ def resolve(symbol: str) -> str | None:
     """Nama aset persis seperti di Hyperliquid (kPEPE dan sejenisnya peka huruf besar), atau None."""
     if not re.fullmatch(r"[A-Za-z0-9]{1,15}", symbol or ""):
         return None
-    return {k.upper(): k for k in perps()}.get(symbol.upper())
+    names = {k.upper(): k for k in perps()}
+    return names.get(symbol.upper()) or names.get("K" + symbol.upper())  # PEPE dijual per 1.000 sebagai kPEPE
 
 
 def candles(sym: str, tf: str) -> list[dict]:
@@ -545,6 +549,46 @@ def liq_board() -> dict:
                 largest=sorted((r for x in rows for r in x["largest"]), key=lambda r: -r["usd"])[:12])
 
 
+def find_coins(q: str) -> list[dict]:
+    ids = [c["id"] for c in get(GECKO + "search?query=" + quote(q)).get("coins", [])[:8]]
+    if not ids:
+        return []
+    rows = {r["id"]: r for r in get(GECKO + "coins/markets?vs_currency=usd&price_change_percentage=7d&ids=" + quote(",".join(ids)))}
+    return [dict(name=r["name"], symbol=r["symbol"].upper(), rank=r.get("market_cap_rank"), price=num(r.get("current_price")),
+                 change_24h_pct=num(r.get("price_change_percentage_24h")), change_7d_pct=num(r.get("price_change_percentage_7d_in_currency")),
+                 mcap=num(r.get("market_cap")) or None, volume_24h=num(r.get("total_volume")),
+                 url="https://www.coingecko.com/en/coins/" + quote(r["id"])) for r in (rows[i] for i in ids if i in rows)]
+
+
+def find_pools(q: str) -> list[dict]:
+    rows = []
+    for p in get(DEX + quote(q)).get("pairs") or []:
+        base, url = p.get("baseToken") or {}, p.get("url") or ""
+        if base.get("address") and url.startswith("https://dexscreener.com/"):
+            rows.append(dict(name=base.get("name") or "", symbol=base.get("symbol") or "", quote=(p.get("quoteToken") or {}).get("symbol") or "",
+                             address=base["address"], chain=p.get("chainId") or "", dex=p.get("dexId") or "", price=num(p.get("priceUsd")),
+                             change_24h_pct=num((p.get("priceChange") or {}).get("h24")), liquidity=num((p.get("liquidity") or {}).get("usd")) or 0,
+                             volume_24h=num((p.get("volume") or {}).get("h24")), url=url))
+    return sorted(rows, key=lambda r: -r["liquidity"])[:12]
+
+
+def find(text: str) -> dict | None:
+    """Cari koin atau token apa pun lewat nama, ticker, atau alamat kontrak."""
+    q = " ".join(re.sub(r"[^\w .-]", " ", text or "").split())
+    if not 2 <= len(q) <= 80:
+        return None
+    key = q if len(q) >= 30 else q.lower()  # alamat Solana peka huruf besar
+    d = panels(dict(coins=lambda: cache("coins:" + key, 120, lambda: find_coins(q), "CoinGecko"),
+                    pools=lambda: cache("pools:" + key, 60, lambda: find_pools(q), "DexScreener")))
+    if d["coins"] is None and d["pools"] is None:
+        raise ConnectionError("CoinGecko dan DexScreener nggak kebaca")
+    try:
+        perp = resolve(q)
+    except Exception:
+        perp = None
+    return dict(kind="cari", ts=int(time.time()), query=q, perp=perp, **d)
+
+
 def screen(code: str, arg: str = "") -> dict | None:
     """Satu pintu buat halaman, CLI, dan agent. None berarti kodenya nggak dikenal."""
     from . import flows, macro
@@ -561,6 +605,8 @@ def screen(code: str, arg: str = "") -> dict | None:
     if c == "OPT":
         s = (arg or "BTC").upper()
         return dict(options(s), kind="opt", ts=int(time.time()), coins=list(OPTION_COINS)) if s in OPTION_COINS else None
+    if c == "CARI":
+        return find(arg)
     s = resolve(code)
     tf = (arg or "1h").lower()
     return asset(s, tf) if s and tf in TF else None
@@ -607,6 +653,12 @@ def as_text(d: dict) -> str:
             L.append(f"- Opsi {day(o['ts'])}: IV {o['iv'] or 0:.0f}%, put/call {o['pc'] or 0:.2f}, max pain {price(o['max_pain'])}")
         L += [f"- {r['label']}: {show(r)}" for r in d["fundamentals"] or []]
         return "\n".join(L + ["", "## Bacaan (aturan tetap, belum di-backtest)"] + [f"- {r['title']}. {r['text']}" for r in d["reads"]])
+    if d["kind"] == "cari":
+        L = [f"# Cari {d['query']}, {when}", "", "## Koin (CoinGecko)"]
+        L += ["gagal dibaca"] if d["coins"] is None else [f"{r['symbol']} | {r['name']} | {price(r['price'])} | 24 jam {pc(r['change_24h_pct'])} | 7 hari {pc(r['change_7d_pct'])} | mcap {usd(r['mcap'])}" for r in d["coins"]] or ["nggak ketemu"]
+        L += ["", "## Pool DEX, likuiditas terbesar dulu (DexScreener)"]
+        L += ["gagal dibaca"] if d["pools"] is None else [f"{r['symbol']}/{r['quote']} | {r['chain']} {r['dex']} | {price(r['price'])} | 24 jam {pc(r['change_24h_pct'])} | likuiditas {usd(r['liquidity'])} | {r['address']}" for r in d["pools"]] or ["nggak ketemu"]
+        return "\n".join(L)
     if d["kind"] == "fund":
         return "\n".join([f"# Funding setahun, {when}", "", "aset | Hyperliquid | Binance | Bybit | selisih | OI Hyperliquid"] +
                          [f"{r['symbol']} | {pc(r['hl'])} | {pc(r['binance'])} | {pc(r['bybit'])} | {'–' if r['spread'] is None else format(r['spread'], '.1f') + ' poin'} | {usd(r['oi_usd'])}" for r in d["rows"][:25]])
@@ -632,6 +684,7 @@ def check() -> list[dict]:
         "Yield riil Treasury": lambda: macro.yields()["real10"] is not None, "Korelasi harian": lambda: not macro.corr()["missing"],
         "Hyperliquid harga": lambda: {"BTC", "HYPE"} <= perps().keys(), "Hyperliquid candle": lambda: len(candles("BTC", "1h")) > 100,
         "Hyperliquid order book": lambda: book("BTC")["spread_bps"] < 50, "Hyperliquid funding antar bursa": lambda: any(r["binance"] is not None for r in funding()),
+        "Pencarian CoinGecko": lambda: any(r["symbol"] == "PEPE" for r in find_coins("pepe")), "Pencarian DexScreener": lambda: len(find_pools("bonk")) > 0,
         "OKX OI dan rasio": lambda: all(flow("BTC").values()), "OKX likuidasi": lambda: liquidations("HYPE")["count"] >= 0,
         **{f"Deribit opsi {s}": (lambda s=s: options(s)["oi_usd"] > 0) for s in ("BTC", "ETH", "SOL", "HYPE")},
         **{f"Fundamental {s}": (lambda s=s: bool(fundamentals(s))) for s in ("BTC", "HYPE", "SOL", "ETH")},
