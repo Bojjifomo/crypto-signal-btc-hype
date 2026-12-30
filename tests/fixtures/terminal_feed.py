@@ -207,7 +207,21 @@ def _treasury(url):
     return ("Date," + ",".join(f'"{c}"' for c in cols) + "\n" + "\n".join(rows)).encode()
 
 
+def _search(url):
+    if "dexscreener.com" in url:
+        return dict(pairs=[dict(chainId=c, dexId=x, url="https://dexscreener.com/" + c + "/contoh", baseToken=dict(address="Contoh" + "1" * 38, symbol="BONK", name="Bonk"),
+                                quoteToken=dict(symbol="SOL"), priceUsd="0.0000019", priceChange=dict(h24=-3.2), liquidity=dict(usd=u), volume=dict(h24=u / 3))
+                           for c, x, u in (("solana", "meteora", 150300), ("solana", "orca", 210700), ("base", "uniswap", 9100))])
+    if "/search" in url:
+        return dict(coins=[dict(id="pepe"), dict(id="pepe-unchained")])
+    return [dict(id=i, name=n, symbol="pepe", current_price=p, market_cap=m, market_cap_rank=r, total_volume=m and m / 20,
+                 price_change_percentage_24h=0.8, price_change_percentage_7d_in_currency=-6.1)
+            for i, n, p, m, r in (("pepe", "Pepe", 3.8e-6, 1.6e9, 41), ("pepe-unchained", "Pepe Unchained", 0.0004, 0, None))]
+
+
 def fake_get(url, body=None):
+    if "coingecko.com" in url or "dexscreener.com" in url:
+        return _search(url)
     if any(x in url for x in ("polymarket", "newyorkfed", "finance.yahoo")):
         return _macro(url)
     if "hyperliquid.xyz" in url:

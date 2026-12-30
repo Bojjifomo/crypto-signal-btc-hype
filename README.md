@@ -78,6 +78,8 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
 - **Tab Terminal (gaya Bloomberg, khusus kripto):** ketik kode di baris perintah atau lewat `/`.
   `HYPE` atau `BTC 4h` buka layar aset (candle dengan zona DCA, order book, funding, OI, long/short, fundamental, opsi, berita),
   `FUND` funding Hyperliquid lawan Binance dan Bybit, `OPT ETH` opsi Deribit, `LIQ` likuidasi OKX 24 jam.
+  `CARI` nyari koin, token, atau alamat kontrak apa pun di CoinGecko dan DexScreener, plus berita yang nyebut namanya. Nama yang
+  bukan kode langsung dicari juga, jadi cukup ketik misalnya `pepe`. Semuanya jalan tanpa Claude atau AI lain.
   Bisa dibuka langsung lewat link, contoh `http://localhost:8800/#go/HYPE/4h`. Semua sumber gratis tanpa API key.
   `PORT` portofolio lo: isi wallet Hyperliquid (cukup alamat publik, read-only) digabung catatan manual buat koin di tempat lain.
   Isinya total nilai, P&L, modal rata-rata, jarak likuidasi, dan funding. Modal rata-rata juga muncul di chart aset, kalkulator DCA,

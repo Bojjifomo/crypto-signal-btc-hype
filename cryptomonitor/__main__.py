@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Sumber data gagal ditarik: {type(exc).__name__}. Cek dengan: python -m cryptomonitor term check", file=sys.stderr)
             return 1
         if not out:
-            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, LPH, check", file=sys.stderr)
+            print("Kode nggak dikenal. Contoh: HYPE, BTC 4h, PORT, FUND, OPT ETH, LIQ, FED, YLD, CORR, FLOW, RRG, SIM, LPH, CARI pepe, check", file=sys.stderr)
             return 2
         text = out.pop("text")
         print(json.dumps(out, ensure_ascii=False) if args.json else text)

@@ -25,7 +25,7 @@ LAB_CSS = r"""
 
 LAB_JS = r"""
 /* ---------- FLOW ---------- */
-const SLOW = { flow: 6e5, rrg: 6e5, lph: 6e5, sim: 3e5 }, ID = (t) => day(Date.parse(t + "T12:00:00Z") / 1000), one = (x) => pct(x, 1), WAY = { "1": ["MASUK", "green"], "0": ["BIASA", "neutral"], "-1": ["KELUAR", "red"] };
+const SLOW = { flow: 6e5, rrg: 6e5, lph: 6e5, sim: 3e5, cari: 3e5 }, ID = (t) => day(Date.parse(t + "T12:00:00Z") / 1000), one = (x) => pct(x, 1), WAY = { "1": ["MASUK", "green"], "0": ["BIASA", "neutral"], "-1": ["KELUAR", "red"] };
 const cardReads = (title, meta) => (d.reads.length ? '<section class="card">' + head(title, "violet", meta) + '<div class="reads">' + d.reads.map((r) => '<article class="read ' + esc(r.tone) + '"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + "</p></article>").join("") + "</div></section>" : "");
 const VERDICT = { "1": "Duit lagi masuk ke kripto", "0": "Arah duit ke kripto belum jelas", "-1": "Duit lagi keluar dari kripto" };
 const verdict = (x) => (x.state == null ? "Kesimpulan kripto belum bisa dibuat" : VERDICT[x.state]);

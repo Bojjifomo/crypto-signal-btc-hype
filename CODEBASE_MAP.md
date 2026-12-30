@@ -51,7 +51,7 @@
 | `cryptomonitor/widget_feed.py` | 439 | Slim JSON feeds for the iPhone widgets: LP Desk Vital (`/api/widget/desk`) & AGY Office bridge (`/api/widget/agy`). | `build_desk_widget`, `agy_widget_path`, `read_agy_widget` |
 | `cryptomonitor/radar_wire.py` | 1267 | Feed publik The Wire: fetch, cache `radar.db`, snapshot `/api/wire`. | `WireState`, `snapshot`, `desk_data`, `hub` |
 | `cryptomonitor/wire_desk.py` | 593 | Analisa & harness The Wire: pendorong makro, tindakan, bacaan silang, cek kualitas data, probe layanan. | `build_hub`, `drivers`, `actions`, `cross_reads`, `checks`, `probe_services` |
-| `cryptomonitor/wire_ui.py` | 730 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
+| `cryptomonitor/wire_ui.py` | 731 | Bagian The Wire yang ditanam ke `briefing_ui.py`: CSS, chart, analisa, berita, kalkulator, sistem, palet perintah. | `HUB_CSS`, `CHART_JS`, `HUB_JS`, `TABS` |
 | `cryptomonitor/desk_jobs.py` | 50 | Jalankan kerjaan yang bisa nyangkut di thread sendiri dengan batas waktu; kerjaan yang sama nggak dobel. | `start`, `result`, `bounded` |
 | `cryptomonitor/macro.py` | 323 | FED, YLD, CORR: Polymarket + kontrak Fed Funds, kurva US Treasury, korelasi harian. Jaringan & cache lewat `terminal.py`. | `fed`, `yields`, `corr`, `as_text`, `SCREENS` |
 | `cryptomonitor/portfolio.py` | 354 | PORT: wallet Hyperliquid read-only + catatan manual, P&L, risiko, bacaan. Alamat cuma di SQLite lokal. | `build`, `update`, `combine`, `as_text` |
@@ -59,8 +59,8 @@
 | `cryptomonitor/simulate.py` | 245 | SIM: PORT plus isian lokal digerakkan pakai beta terukur atau kejadian asli. | `build`, `save`, `beta`, `episodes`, `lp_value` |
 | `cryptomonitor/lp_hodl.py` | 299 | LPH: fee, rugi harga, dan LP vs HODL per posisi tertutup, dari Meteora dan database wallet finder. | `build`, `score`, `meteora_position`, `evm_position`, `sureness` |
 | `cryptomonitor/terminal_lab_ui.py` | 123 | Tampilan FLOW, RRG, SIM, LPH dan ringkasan aliran dana di Hari Ini. Disisipin ke `TERM_JS`. | `LAB_CSS`, `LAB_JS` |
-| `cryptomonitor/terminal.py` | 650 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
-| `cryptomonitor/terminal_ui.py` | 427 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
+| `cryptomonitor/terminal.py` | 703 | Data tab Terminal on-demand (candle, order book, funding, OI, opsi, likuidasi) dengan cache TTL. Dipakai `/api/term/*` dan CLI `term`. | `screen`, `tick`, `as_text`, `check`, `cache` |
+| `cryptomonitor/terminal_ui.py` | 439 | Tampilan tab Terminal: baris perintah, layar aset, PORT, FUND, OPT, LIQ, FED, YLD, CORR, CARI. | `TERM_CSS`, `TERM_TAB`, `TERM_JS` |
 | `cryptomonitor/static/lightweight-charts.js` | 7 | Library chart TradingView 5.4.0 (Apache-2.0), jangan diedit. | – |
 | `cryptomonitor/terminal_bridge.py` | 801 | Read-only, 0-RPC cross-terminal harness untuk Mac mini Andreas. | `discover_paths`, `read_all_terminals` |
 
@@ -91,7 +91,7 @@
 | `tests/test_lp_hodl.py` | 91 | Hitungan LP vs HODL, dua sumbernya, dan CLI (offline). | – |
 | `tests/test_macro.py` | 126 | Hitungan FED, YLD, CORR, dan sumber yang mati (offline). | – |
 | `tests/test_portfolio.py` | 166 | Hitungan nilai, P&L, catatan manual, dan keamanan route PORT (offline). | – |
-| `tests/test_terminal.py` | 182 | Hitungan, cache, route, dan CLI tab Terminal (offline). | – |
+| `tests/test_terminal.py` | 220 | Hitungan, cache, route, dan CLI tab Terminal (offline). | – |
 | `tests/test_wire_desk.py` | 225 | Analisa, harness, dan route halaman utama. | – |
 | `tests/fixtures/farside_snippet.html` | 18 | – | – |
 
