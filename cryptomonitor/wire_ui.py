@@ -1,8 +1,9 @@
 """Bagian The Wire yang ditanam di halaman utama (briefing_ui.py): chart, analisa, berita, tools, sistem.
 
-Desk lama tetap jadi fondasi tampilan. Modul ini cuma menambah kartu dengan komponen yang sama
-(.card, .badge, table.ed, .btn), jadi satu halaman satu gaya. Data dari /api/wire, dan semua
-nilai remote masuk lewat esc() atau link().
+Desk lama tetap jadi fondasi tampilan. Modul ini menambah kartu dengan token dan komponen yang sama
+(.card, .badge, table.ed, .btn), dilengkapi skeleton loading, error banner + retry, aksesibilitas
+focus/reduced-motion, serta copywriting terpadu. Data dari /api/wire; semua nilai remote masuk lewat
+esc() atau link().
 """
 
 FILTERS = (
@@ -37,10 +38,11 @@ HUB_CSS = r"""
 .tab { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 62px; }
 html[data-view="tabs"] .tab:not(.on) { display: none; }
 html[data-view="card"] .tab:not(.in-card), html[data-view="card"] .hub, html[data-static] .hub { display: none !important; }
-.nav-bar { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid transparent; }
+.nav-bar { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid transparent; transition: border-color 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .nav-bar.stuck { border-bottom-color: var(--border-strong); }
+.nav-chip { transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), color 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .nav-chip[aria-current="page"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.wm { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
+.wm { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-size: 23px; font-weight: 700; letter-spacing: -.025em; }
 .wm i { color: var(--red); }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .grid-2.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -53,34 +55,38 @@ html[data-static] #btnViewTabs, html[data-static] [data-tab="berita"], html[data
 .etf-cell::after { right: 0 !important; }
 .conclusion-box:empty { display: none; }
 .more { display: inline-flex; align-items: center; min-height: 34px; font-size: 13px; font-weight: 650; color: var(--blue); text-decoration: none; }
-.more:hover { text-decoration: underline; }
+.more:hover { text-decoration: underline; text-underline-offset: 2px; }
 .up { color: var(--green); } .down { color: var(--red); } .warn { color: var(--amber); }
-.note { font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
-#notice:not(:empty) { padding: 10px 14px; border-radius: 12px; background: var(--blue-bg); color: var(--blue); font-size: 13.5px; font-weight: 600; }
+.note { font-size: 13px; color: var(--ink-3); margin: 10px 0 0; text-wrap: pretty; }
+#notice:not(:empty) { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--blue-bg); color: var(--blue); font-size: 13.5px; font-weight: 600; }
+#notice.is-error:not(:empty) { border-color: var(--red); background: var(--red-bg); color: var(--red); }
+#notice button { min-height: 38px; padding: 0 12px; font-size: 12.5px; }
 
 .top-right { flex: 1 1 auto; } .top-right #btnLpPulse { margin-left: auto; }
 input[type="range"] { accent-color: var(--rule); } input[type="checkbox"] { accent-color: var(--green); }
+.hub button:active, .nav-chip:active { transform: scale(0.98); }
+.nav-chip:focus-visible, .hub button:focus-visible, .mini:focus-visible, .inp:focus-visible, .fields input:focus-visible, .fields select:focus-visible, details.fold > summary:focus-visible, #cmds button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
 /* --- Chart --- */
 .ch { position: relative; }
 .ch-plot { position: absolute; inset: 0 58px 0 0; touch-action: pan-y; cursor: crosshair; }
 .ch.bare .ch-plot { right: 0; }
 .ch svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ch-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--rule); border: 2px solid var(--surface); box-sizing: content-box; margin: -6.5px; pointer-events: none; }
-.ch-y { position: absolute; right: 0; width: 48px; font: 600 11.5px/14px var(--mono); margin-top: -7px; color: var(--ink-3); white-space: nowrap; letter-spacing: -.03em; }
+.ch-dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--rule); border: 2px solid var(--surface); box-sizing: content-box; margin: -6.5px; pointer-events: none; }
+.ch-y { position: absolute; right: 0; width: 48px; font: 600 11.5px/14px var(--mono); font-variant-numeric: tabular-nums; margin-top: -7px; color: var(--ink-3); white-space: nowrap; letter-spacing: -.03em; }
 .ch-y.now { color: var(--ink); font-weight: 800; }
 .ch-y.z1 { color: var(--green); } .ch-y.z2 { color: var(--blue); } .ch-y.rk { color: var(--red); } .ch-y.ma { color: var(--amber); }
 .ch-x { display: flex; justify-content: space-between; margin-right: 58px; font: 12px var(--mono); color: var(--ink-3); padding-top: 4px; }
 .ch-cur { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-3); pointer-events: none; }
-.ch-tip { position: absolute; top: -8px; z-index: 3; background: var(--ink); color: var(--surface); font: 600 12px/1 var(--mono); padding: 6px 8px; border-radius: 7px; white-space: nowrap; pointer-events: none; }
+.ch-tip { position: absolute; top: -8px; z-index: 3; background: var(--ink); color: var(--surface); font: 600 12px/1 var(--mono); font-variant-numeric: tabular-nums; padding: 6px 8px; border-radius: 7px; white-space: nowrap; pointer-events: none; }
 
 /* --- Pita harga --- */
 .tape { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
 .tape > div { padding: 12px 13px 10px; border-left: 1px solid var(--border); min-width: 0; }
 .tape > div:first-child { border-left: 0; }
 .tape span { display: block; font-size: 12px; font-weight: 650; color: var(--ink-3); white-space: nowrap; }
-.tape b { display: block; font: 780 16px/1.35 var(--mono); letter-spacing: -.03em; white-space: nowrap; }
-.tape em { font: 650 12px var(--mono); font-style: normal; color: var(--ink-3); }
+.tape b { display: block; font: 780 16px/1.35 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.03em; white-space: nowrap; }
+.tape em { font: 650 12px var(--mono); font-variant-numeric: tabular-nums; font-style: normal; color: var(--ink-3); }
 .tape em.up { color: var(--green); } .tape em.down { color: var(--red); }
 .tape .ch { margin-top: 6px; pointer-events: none; } .tape .ch-dot { display: none; }
 @media (max-width: 1080px) { .tape { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tape > div:nth-child(4n+1) { border-left: 0; } .tape > div:nth-child(n+5) { border-top: 1px solid var(--border); } }
@@ -93,15 +99,15 @@ input[type="range"] { accent-color: var(--rule); } input[type="checkbox"] { acce
 @media (max-width: 920px) { .acts { grid-template-columns: minmax(0, 1fr); } }
 .act { background: var(--surface-alt); border: 1px solid var(--border); border-left: 4px solid var(--blue); border-radius: 13px; padding: 13px 15px; display: flex; flex-direction: column; gap: 5px; }
 .act.warning { border-left-color: var(--pill-amber-bar); } .act.critical { border-left-color: var(--red); background: var(--red-bg); }
-.act h3 { margin: 0; font-size: 15px; font-weight: 720; line-height: 1.35; }
-.act p { margin: 0; font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.act h3 { margin: 0; font-size: 15px; font-weight: 720; line-height: 1.32; text-wrap: balance; }
+.act p { margin: 0; font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
 .act p.do { color: var(--ink); font-weight: 620; }
 .act .foot { margin-top: auto; padding-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 
 /* --- Neraca makro --- */
 .driver { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
 .driver b { font-weight: 650; display: block; line-height: 1.3; } .driver small { font-size: 12px; color: var(--ink-3); }
-.driver strong { font: 700 13.5px var(--mono); }
+.driver strong { font: 700 13.5px var(--mono); font-variant-numeric: tabular-nums; }
 .gauge { height: 8px; border-radius: 9px; background: var(--border-strong); position: relative; overflow: hidden; }
 .gauge::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface); }
 .gauge i { position: absolute; top: 0; bottom: 0; width: 50%; } .gauge .neg { left: 0; background: var(--red); } .gauge .pos { left: 50%; background: var(--green); }
@@ -110,8 +116,8 @@ input[type="range"] { accent-color: var(--rule); } input[type="checkbox"] { acce
 .minis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
 @media (max-width: 1080px) { .minis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .minis { grid-template-columns: minmax(0, 1fr); } }
-.mini { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 16px; padding: 14px 15px 12px; color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-a.mini:hover { border-color: var(--rule); }
+.mini { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 16px; padding: 14px 15px 12px; color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; transition: border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+a.mini:hover { border-color: var(--rule); background: var(--surface); }
 .mini .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .mini .row.top { align-items: center; }
 .mini .where { font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--border); padding-top: 8px; }
@@ -121,7 +127,7 @@ a.mini:hover { border-color: var(--rule); }
 @media (max-width: 1080px) { .reads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .reads { grid-template-columns: minmax(0, 1fr); } }
 .read { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 13px; padding: 13px 15px; display: flex; flex-direction: column; gap: 5px; }
-.read h3 { margin: 0; font-size: 14.5px; font-weight: 720; line-height: 1.35; } .read p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
+.read h3 { margin: 0; font-size: 14.5px; font-weight: 720; line-height: 1.32; text-wrap: balance; } .read p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
 .read .tags { margin-top: auto; padding-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
 
 /* --- Berita --- */
@@ -129,23 +135,31 @@ a.mini:hover { border-color: var(--rule); }
 .tlink { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; text-transform: capitalize; }
 .story { padding: 11px 0; border-top: 1px solid var(--border); }
 .story:first-child { border-top: 0; padding-top: 2px; }
-.story > a, .story > .t { display: block; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 640; line-height: 1.42; overflow-wrap: anywhere; }
-.story > a:hover { color: var(--blue); text-decoration: underline; }
+.story > a, .story > .t { display: block; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 640; line-height: 1.42; overflow-wrap: anywhere; transition: color 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.story > a:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 .story .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-top: 5px; font-size: 12.5px; color: var(--ink-3); }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.filters button { transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), color 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .filters button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .inp, .fields input, .fields select { width: 100%; border: 1px solid var(--border-strong); background: var(--surface-alt); color: var(--ink); border-radius: 10px; padding: 9px 11px; font: 600 14px var(--mono); min-width: 0; }
 .inp { font: 14px var(--sans); }
+
+/* --- Skeleton loading --- */
+.hub-skel { height: 14px; border-radius: 6px; background: var(--surface-alt); margin: 7px 0; animation: hubPulse 1.4s ease-in-out infinite; }
+.hub-skel.lg { height: 24px; width: 72%; }
+.hub-skel.md { width: 85%; }
+.hub-skel.sm { width: 52%; }
+@keyframes hubPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* --- Tools --- */
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin: 14px 0; }
 .fields label { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; font-size: 13px; font-weight: 620; color: var(--ink-2); }
 .out { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; font-size: 13.5px; }
 .out p { margin: 10px 0 0; } .out .ed { margin-top: 10px; } .out .ed tbody tr:nth-child(even) td { background: none; } .out .ed td, .out .ed th { padding-left: 0; }
-.big { display: block; font: 780 22px/1.3 var(--mono); letter-spacing: -.03em; }
+.big { display: block; font: 780 22px/1.3 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .kv { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--ink-2); }
-.kv:first-child { border-top: 0; } .kv strong { font-family: var(--mono); text-align: right; } .kv strong:not(.up,.down,.warn) { color: var(--ink); }
-.bar-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; padding: 4px 0; }
+.kv:first-child { border-top: 0; } .kv strong { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; } .kv strong:not(.up,.down,.warn) { color: var(--ink); }
+.bar-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; padding: 4px 0; }
 .bar-row i { display: block; height: 9px; border-radius: 3px; background: var(--red); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .svc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
@@ -157,12 +171,12 @@ details.fold > summary { cursor: pointer; font-size: 13px; font-weight: 650; col
 dialog { border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); color: var(--ink); width: min(560px, calc(100vw - 28px)); padding: 14px; margin-top: 12vh; box-shadow: 0 24px 70px rgba(0,0,0,.3); }
 dialog::backdrop { background: rgba(20,18,15,.45); }
 #cmds { max-height: 46vh; overflow: auto; margin-top: 8px; }
-#cmds button { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 42px; border: 0; background: none; color: var(--ink); font: 600 14px var(--sans); padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+#cmds button { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 42px; border: 0; background: none; color: var(--ink); font: 600 14px var(--sans); padding: 6px 10px; border-radius: 9px; cursor: pointer; transition: background-color 120ms cubic-bezier(0.23, 1, 0.32, 1); }
 #cmds button.on { background: var(--surface-alt); } #cmds small { color: var(--ink-3); font-weight: 500; }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 99; background: var(--ink); color: var(--surface); font-weight: 650; font-size: 14px; padding: 11px 18px; border-radius: 11px; max-width: calc(100vw - 28px); }
 #toast[hidden] { display: none; }
 @media (max-width: 780px) {
-  .btn, .nav-chip, .seg button, .chain-tabs button, .inp, .fields input, .fields select, .s-inp input, .scanner-filters select, .field input, .field select, details > summary, .more, .del-x, .epill-del { min-height: 44px; }
+  .btn, .nav-chip, .seg button, .chain-tabs button, .inp, .fields input, .fields select, .s-inp input, .scanner-filters select, .field input, .field select, details > summary, .more, .del-x, .epill-del, #notice button { min-height: 44px; }
   .btn, .del-x, .epill-del { min-width: 44px; justify-content: center; } .nav-chip { display: inline-flex; align-items: center; padding: 5px 15px; font-size: 14px; }
   .inp, .fields input, .fields select, .s-inp input, .field input, .field select, .field textarea { font-size: 16px; }
   details > summary { padding-top: 12px !important; } .tiny-link { padding: 8px 10px; }
@@ -173,12 +187,18 @@ dialog::backdrop { background: rgba(20,18,15,.45); }
   #clockLocal, #clockLocal + span, .week-date, #btnCopyDig, #btnAddCat, #find .muted { display: none; }
   .top-right { flex: 1 1 100%; gap: 6px; } .top-right .seg { width: 100%; } .top-right .seg button { flex: 1; } .top-right #btnLpPulse { margin-left: 0; flex: 1; justify-content: center; }
   .top-right .btn { padding-left: 9px; padding-right: 9px; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filters button { flex: 0 0 auto; }
+  .acts .foot .btn { width: 100%; } .acts .foot { flex-wrap: wrap; }
 }
-@media (max-width: 600px) { .acts .foot .btn { width: 100%; } .acts .foot { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) {
+  .hub *, .nav-bar, .nav-chip, .hub-skel { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 """
 
 TODAY_TOP = """
-  <p id="notice" class="hub" role="status" style="margin:0"></p>
+  <div id="notice" class="hub" role="status" aria-live="polite" style="margin:0"></div>
   <div class="tape hub" id="tape" aria-label="Harga utama"></div>
   <section class="card hub" id="actionsCard" hidden></section>
 """
@@ -231,22 +251,22 @@ LP_EXTRA = """
 NEWS_TAB = """
   <div class="grid-2">
     <section class="card">
-      <div class="card-head"><div class="card-kicker"><span class="dot dot-red"></span> BERITA</div><div class="card-meta" id="count"></div></div>
-      <div class="filters" id="filters">@FILTERS@</div>
-      <input class="inp" id="search" type="search" placeholder="Cari judul, aset, atau media" aria-label="Cari berita" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-kicker"><span class="dot dot-red"></span> BERITA LIVE</div><div class="card-meta" id="count"></div></div>
+      <div class="filters" id="filters" role="group" aria-label="Filter topik berita">@FILTERS@</div>
+      <input class="inp" id="search" type="search" placeholder="Filter judul, ticker, aset, atau media" aria-label="Cari berita" style="margin-bottom:12px">
       <div id="news"></div>
-      <button class="btn" id="more" style="width:100%;justify-content:center;margin-top:10px;" hidden>Tampilkan lagi</button>
+      <button type="button" class="btn" id="more" style="width:100%;justify-content:center;margin-top:10px;" hidden>Muat lebih banyak</button>
     </section>
     <div class="stack"><section class="card" id="predictions"></section><section class="card" id="coinnews"></section></div>
   </div>
-""".replace("@FILTERS@", "".join(f'<button type="button" class="btn" data-filter="{k}">{label}</button>' for k, label in FILTERS))
+""".replace("@FILTERS@", "".join(f'<button type="button" class="btn" data-filter="{k}" aria-pressed="{"true" if k == "MINE" else "false"}">{label}</button>' for k, label in FILTERS))
 
 _NUM = 'type="number" step="any" inputmode="decimal"'
 TOOLS_EXTRA = f"""
   <div class="grid-2 even hub" style="align-items:start">
   <div class="stack">
   <form class="card" id="t-dca"><div class="card-kicker"><span class="dot dot-green"></span> PEMBAGIAN TRANCHE DCA</div>
-    <p class="note">Pecah dana jadi beli sekarang dan limit di dua zona. Pengali ikut aturan v2.</p>
+    <p class="note">Bagi dana tranche ke beli sekarang dan limit di dua zona. Pengali mengikuti aturan v2.</p>
     <div class="fields">
       <label>Aset<select name="asset"><option>BTC</option><option>HYPE</option></select></label>
       <label>Dana tranche (Rp)<input name="fund" min="0" {_NUM}></label>
@@ -256,7 +276,7 @@ TOOLS_EXTRA = f"""
       <label>Harga rata-rata ($)<input name="avg" min="0" {_NUM} placeholder="opsional"></label>
     </div><div class="out" aria-live="polite"></div></form>
   <form class="card" id="t-size"><div class="card-kicker"><span class="dot dot-amber"></span> UKURAN POSISI</div>
-    <p class="note">Tentuin rugi maksimal dulu, baru besar posisinya.</p>
+    <p class="note">Kunci batas rugi maksimal lebih dulu, baru hitung ukuran posisi.</p>
     <div class="fields">
       <label>Aset<select name="asset"><option>BTC</option><option>HYPE</option><option>SOL</option><option>NVDA</option></select></label>
       <label>Modal ($)<input name="cap" min="0" {_NUM} data-def="10000"></label>
@@ -268,17 +288,17 @@ TOOLS_EXTRA = f"""
   </div>
   <div class="stack">
   <form class="card" id="t-range"><div class="card-kicker"><span class="dot dot-violet"></span> UJI RANGE LP</div>
-    <p class="note">Peluang harga tetap di dalam range, dan rugi kalau tembus.</p>
+    <p class="note">Estimasi peluang harga bertahan di dalam range dan dampak saat batas ditembus.</p>
     <div class="fields">
       <label>Aset<select name="asset"><option>SOL</option><option>BTC</option><option>HYPE</option></select></label>
       <label>Lama posisi (hari)<input name="days" min="0.1" {_NUM} data-def="7"></label>
       <label>Batas bawah (%)<input name="lo" min="1" max="95" {_NUM} data-def="15"></label>
-      <label>Batas atas (%)<input name="hi" min="1" {_NUM} data-def="15"></label>
+      <label>Batas atas (%)<input name="hi" min="1" max="95" {_NUM} data-def="15"></label>
       <label>Fee per hari (%)<input name="fee" min="0" {_NUM} data-def="0.5"></label>
       <label>Volatilitas setahun (%)<input name="vol" min="1" {_NUM}></label>
     </div><div class="out" aria-live="polite"></div></form>
   <section class="card"><div class="card-kicker"><span class="dot dot-blue"></span> BAWA KE AGENT</div>
-    <p class="note">Salin kondisi pasar, tindakan, dan kualitas data dalam satu teks. Tinggal tempel ke Claude atau agent lain.</p>
+    <p class="note">Salin snapshot pasar, prioritas aksi, dan status kualitas data untuk ditempel ke Claude atau agent lain.</p>
     <div class="btns" style="margin-top:14px"><button type="button" data-do="context" class="btn btn-primary">Salin konteks lengkap</button><button type="button" data-do="digest" class="btn">Salin ringkasan pendek</button></div></section>
   </div>
   </div>
@@ -397,6 +417,25 @@ const table = (cols, rows) => '<div class="tbl-wrap"><table class="ed"><thead><t
   rows.map((r) => "<tr>" + r.map((c, i) => { const a = Array.isArray(c); return '<td class="' + (i ? "r mono " : "") + (a ? c[1] : "") + '">' + (i ? "" : "<strong>") + (c?.html ?? esc(a ? c[0] : c)) + (i ? "" : "</strong>") + "</td>"; }).join("") + "</tr>").join("") + "</tbody></table></div>";
 let toastTimer;
 function toast(t) { $("toast").textContent = t; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => ($("toast").hidden = true), 4000); }
+function setNotice(text, isError = false, showRetry = false) {
+  const el = $("notice");
+  if (!el) return;
+  el.classList.toggle("is-error", !!isError);
+  if (!text) { el.innerHTML = ""; return; }
+  el.innerHTML = "<span>" + esc(text) + "</span>" + (showRetry ? '<button type="button" class="btn" id="wireRetryBtn">Coba lagi</button>' : "");
+  if (showRetry) { const b = $("wireRetryBtn"); if (b) b.onclick = () => load(); }
+}
+function renderSkeletons() {
+  if (!$("tape").innerHTML) {
+    $("tape").innerHTML = Array(8).fill('<div><div class="hub-skel sm"></div><div class="hub-skel lg"></div></div>').join("");
+  }
+  if (!$("drivers").innerHTML) {
+    $("drivers").innerHTML = head("NERACA MAKRO", "blue", "memuat...") + '<div class="hub-skel lg"></div><div class="hub-skel md"></div><div class="hub-skel sm"></div>';
+  }
+  if (!$("minis").innerHTML) {
+    $("minis").innerHTML = head("POSISI LO DAN ZONA DCA", "brown") + '<div class="hub-skel lg"></div><div class="hub-skel md"></div>';
+  }
+}
 /* Ganti isi cuma kalau berubah, supaya posisi baca dan <details> yang kebuka nggak hilang. */
 const drawn = {};
 function put(id, html) {
@@ -446,11 +485,19 @@ function sinceLast(x) {
 function render(x) {
   data = x;
   const h = x.hub, d = x.desk, s = h.stance;
-  $("notice").textContent = x.status === "unavailable" ? "Semua feed gagal ditarik. Cek koneksi, detailnya ada di Sistem."
-    : DESK_ERR ? "Data desk gagal diambil (" + DESK_ERR + "). Dicoba lagi otomatis, harga dan berita tetap jalan."
-    : x.status === "warming_up" && DATA.generated_at ? "Harga dan berita masih ditarik, biasanya kurang dari satu menit."
-    : !h.ready && !DATA.generated_at ? "Data desk masih disiapkan, biasanya kurang dari satu menit. Harga dan berita jalan duluan."
-    : DATA.pending?.length ? "Belum kebaca: " + DATA.pending.map((k) => PART[k] || k).join(", ") + ". Dicoba lagi otomatis, sisanya sudah tampil." : "";
+  if (x.status === "unavailable") {
+    setNotice("Semua feed gagal ditarik. Cek koneksi atau buka tab Sistem untuk detail per feed.", true, true);
+  } else if (DESK_ERR) {
+    setNotice("Data desk gagal diambil (" + DESK_ERR + "). Harga dan berita tetap jalan, dicoba lagi otomatis.", true, true);
+  } else if (x.status === "warming_up" && DATA.generated_at) {
+    setNotice("Menarik harga dan berita live, biasanya kurang dari satu menit.");
+  } else if (!h.ready && !DATA.generated_at) {
+    setNotice("Menyiapkan snapshot desk, biasanya kurang dari satu menit. Harga dan berita jalan duluan.");
+  } else if (DATA.pending?.length) {
+    setNotice("Belum terbaca: " + DATA.pending.map((k) => PART[k] || k).join(", ") + ". Dicoba lagi otomatis, sisanya sudah tampil.");
+  } else {
+    setNotice("");
+  }
   put("tape", ["BTC", "HYPE", "SOL", "TNX", "DXY", "USDIDR", "IHSG", "FNG"].map((k) => {
     const q = x.tape[k], name = { TNX: "Yield US 10Y", DXY: "Dolar (DXY)", USDIDR: "USD/IDR", FNG: "Fear & Greed" }[k] || k, coin = ["BTC", "HYPE", "SOL"].includes(k);
     const v = !q ? "–" : coin ? usd(q.value) : n(q.value, k === "IHSG" || k === "USDIDR" ? 0 : 2) + (k === "TNX" ? "%" : "");
@@ -479,7 +526,7 @@ function render(x) {
   }).join("") + "</div>" : lack("Posisi", "holdings_deep")));
   put("reads", head("ANALISA GABUNGAN", "violet", "dari beberapa sinyal sekaligus") + (h.reads.length ? '<div class="reads">' + h.reads.map((r) =>
     '<article class="read"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + '</p><div class="tags">' + r.basis.map((b) => badge(b)).join("") + "</div></article>").join("") + "</div>" : (h.ready ? none("Belum ada kombinasi sinyal yang menonjol.") : lack("Analisa"))));
-  put("topnews", head("BERITA BUAT LO", "red", '<a class="more" href="#berita">Semua berita →</a>') + (mine().slice(0, 5).map(story).join("") || none("Belum ada berita yang nyentuh posisi lo.")));
+  put("topnews", head("BERITA BUAT LO", "red", '<a class="more" href="#berita">Semua berita →</a>') + (mine().slice(0, 5).map(story).join("") || none("Belum ada berita yang menyentuh posisi lo.")));
   put("agenda", head("AGENDA", "amber", '<button class="btn" type="button" onclick="openModal(\'catModal\')">+ Tambah</button>') + (h.agenda.map((e) => '<div class="story"><span class="t">' + esc(e.title) + '</span><div class="meta"><span>' + esc(e.when) + "</span>" + badge(e.impact.toUpperCase(), e.impact === "High" ? "red" : "amber") + "<span>Perkiraan " + esc(e.forecast || "–") + ", sebelumnya " + esc(e.previous || "–") + "</span></div>" +
     (e.above ? '<details class="fold"><summary>Skenario</summary><p class="note">Di atas perkiraan: ' + esc(e.above) + '</p><p class="note">Di bawah: ' + esc(e.below) + "</p></details>" : "") + "</div>").join("") +
     d.catalysts.map((c) => '<div class="story"><span class="t">' + esc(c.title) + '</span><div class="meta"><span>' + esc(c.when) + (c.detail ? ". " + esc(c.detail) : "") + "</span></div></div>").join("") || lack("Agenda", "macro", "Nggak ada event USD penting yang tersisa minggu ini.")));
@@ -489,46 +536,46 @@ function render(x) {
   /* Aset */
   const cols = ["Perp", "Harga", "24 jam", "OI", "Funding"], ps = x.derivatives.perps;
   const perp = (r) => [{ html: '<button type="button" class="lnk" data-go="' + esc(r.symbol) + '">' + esc(r.symbol) + "</button>" }, usd(r.mark), [pct(r.change_24h_pct), sign(r.change_24h_pct)], money(r.oi_usd), [pct(r.funding_apr_pct), r.funding_apr_pct > 25 ? "down" : r.funding_apr_pct < 0 ? "up" : ""]];
-  put("perps", head("HYPERLIQUID PERPS", "blue", "funding disetahunkan") + (ps.length ? table(cols, ps.slice(0, 7).map(perp)) + (ps.length > 7 ? '<details class="fold"><summary>' + (ps.length - 7) + " perp lagi</summary>" + table(cols, ps.slice(7).map(perp)) + "</details>" : "") : none("Datanya belum ada.")));
+  put("perps", head("HYPERLIQUID PERPS", "blue", "funding disetahunkan") + (ps.length ? table(cols, ps.slice(0, 7).map(perp)) + (ps.length > 7 ? '<details class="fold"><summary>' + (ps.length - 7) + " perp lagi</summary>" + table(cols, ps.slice(7).map(perp)) + "</details>" : "") : none("Data Hyperliquid perps belum tersedia.")));
   put("odds", head("PELUANG POLYMARKET", "violet", "harga sempat disentuh") + ('<div class="reads">' + Object.entries(x.predictions.ladders).filter(([, r]) => r.length).map(([k, all]) => {
     const px = x.tape[k]?.value ?? x.derivatives.perps.find((r) => r.symbol === k)?.mark, exp = Math.min(...all.map((r) => r.expiry)), rows = all.filter((r) => r.expiry === exp);
     const pick = (ok(px) ? [...rows].sort((a, b) => Math.abs(a.strike / px - 1) - Math.abs(b.strike / px - 1)).slice(0, 8) : rows.slice(0, 8)).sort((a, b) => b.strike - a.strike);
     const title = k + " sampai " + esc(day(exp));
     const body = pick.map((r) => { const v = r.probability_pct; return '<div class="bar-row"><span class="mono">' + usd(r.strike) + '</span><i style="background:var(--' + (ok(px) && r.strike < px ? "red" : "green") + ");width:" + Math.max(1, Math.min(100, v)) + '%"></i><strong class="mono">' + n(v, 0) + "%</strong></div>"; }).join("");
     return pick.length ? '<div class="read"><h3 style="margin-bottom:4px">' + title + "</h3>" + body + "</div>" : "";
-  }).join("") + "</div>").replace(/^<div class="reads"><\/div>$/, none("Belum ada event harga bulanan.")));
+  }).join("") + "</div>").replace(/^<div class="reads"><\/div>$/, none("Belum ada kontrak target harga bulanan.")));
 
   /* Makro */
   put("stable", head("SUPLAI STABLECOIN 180 HARI", "green", '<span class="' + sign(x.flows.stable_7d_pct) + '">' + pct(x.flows.stable_7d_pct, 2) + " seminggu</span>") + '<span class="big">' + money(x.flows.stable_180d.at(-1)?.value) + "</span>" + lineChart("stable", pts(x.flows.stable_180d), { fmt: money, label: "Suplai stablecoin 180 hari" }) +
     (x.flows.stablecoins.length ? table(["Stablecoin", "Suplai", "7 hari", "30 hari"], x.flows.stablecoins.slice(0, 5).map((r) => [r.symbol, money(r.supply), chg(r.change_7d_pct), chg(r.change_30d_pct)])) : "") +
     (ok(x.flows.stable_30d_pct) ? '<p class="note">Total ' + pct(x.flows.stable_30d_pct, 2) + " dalam 30 hari.</p>" : ""));
   const br = x.market.breadth, gl = x.market.global, width = !ok(br.up_7d_pct) ? null : br.up_7d_pct >= 60 ? ["MERATA", "green"] : br.up_7d_pct >= 40 ? ["CAMPURAN", "neutral"] : ["SEMPIT", "amber"];
-  put("breadth", head("SEBERAPA MERATA PASARNYA", "blue", width ? badge(...width) : "") + (width ? '<span class="big">' + n(br.up_7d_pct, 0) + '% koin naik</span><p class="note" style="margin-bottom:10px">Dari ' + br.coins + " koin terbesar dalam 7 hari, di luar stablecoin.</p>" : none("Datanya belum ada.")) +
+  put("breadth", head("SEBERAPA MERATA PASARNYA", "blue", width ? badge(...width) : "") + (width ? '<span class="big">' + n(br.up_7d_pct, 0) + '% koin naik</span><p class="note" style="margin-bottom:10px">Dari ' + br.coins + " koin terbesar dalam 7 hari, di luar stablecoin.</p>" : none("Data keluasan pasar belum tersedia.")) +
     (ok(br.up_24h_pct) ? kv("Naik dalam 24 jam", n(br.up_24h_pct, 0) + "%") : "") + (ok(gl.market_cap) ? kv("Total nilai pasar", money(gl.market_cap) + " (" + pct(gl.market_cap_change_24h_pct) + " sehari)") : "") + (ok(gl.btc_dominance_pct) ? kv("Porsi BTC", n(gl.btc_dominance_pct, 1) + "%") : "") +
     (ok(x.flows.dex_7d) ? kv("Volume DEX 7 hari", money(x.flows.dex_7d) + " (" + pct(x.flows.dex_7d_pct) + ")", sign(x.flows.dex_7d_pct)) : "") + (ok(x.flows.fees_7d) ? kv("Fee semua protokol 7 hari", money(x.flows.fees_7d) + " (" + pct(x.flows.fees_7d_pct) + ")", sign(x.flows.fees_7d_pct)) : "") +
     '<p class="note">Persen di dalam kurung dibanding minggu sebelumnya, kecuali nilai pasar. Cuma bacaan, nggak masuk skor makro.</p>');
   const sec = x.market.sectors, secRow = (r) => [r.name, money(r.market_cap), chg(r.change_24h_pct)];
-  put("sectors", head("SEKTOR YANG LAGI JALAN", "violet", "24 jam, di atas $1 miliar") + (sec.length ? table(["Terkuat", "Nilai", "24 jam"], sec.slice(0, 5).map(secRow)) + (sec.length > 5 ? table(["Terlemah", "Nilai", "24 jam"], sec.slice(5).slice(-5).reverse().map(secRow)) : "") + '<p class="note">Naik sehari belum tentu narasi. Lihat apakah besok masih di atas.</p>' : none("Datanya belum ada.")));
+  put("sectors", head("SEKTOR YANG LAGI JALAN", "violet", "24 jam, di atas $1 miliar") + (sec.length ? table(["Terkuat", "Nilai", "24 jam"], sec.slice(0, 5).map(secRow)) + (sec.length > 5 ? table(["Terlemah", "Nilai", "24 jam"], sec.slice(5).slice(-5).reverse().map(secRow)) : "") + '<p class="note">Naik sehari belum tentu narasi. Lihat apakah besok masih di atas.</p>' : none("Data sektor 24 jam belum tersedia.")));
   const fg = x.tape.FNG?.value;
   put("fngcard", head("FEAR & GREED 90 HARI", "red", ok(fg) ? badge(fg <= 25 ? "TAKUT" : fg >= 75 ? "SERAKAH" : "SEDANG", fg <= 25 ? "red" : fg >= 75 ? "amber" : "neutral") : "") + '<span class="big">' + n(fg, 0) + "</span>" + lineChart("fng", pts(x.market.fear_greed), { fmt: (v) => n(v, 0), label: "Fear and Greed 90 hari" }));
   const mac = { TNX: "Yield US 10Y", TYX: "Yield US 30Y", DXY: "Dolar (DXY)", VIX: "VIX", GOLD: "Emas", OIL: "Minyak WTI" }, dv = x.derivatives.dvol;
   put("macrotbl", head("MAKRO DAN VOLATILITAS", "amber", '<button type="button" class="lnk" data-go="FED">FED</button> <button type="button" class="lnk" data-go="YLD">YLD</button> <button type="button" class="lnk" data-go="CORR">CORR</button> <button type="button" class="lnk" data-go="FLOW">FLOW</button>') + table(["Indikator", "Nilai", "Perubahan"], Object.entries(mac).filter(([k]) => x.macro[k]).map(([k, name]) => [name + (x.macro[k].stale ? " (data lama)" : ""), n(x.macro[k].value) + (k === "TNX" || k === "TYX" ? "%" : ""), pct(x.macro[k].change_pct)])
     .concat(["BTC", "ETH"].filter((k) => dv[k]).map((k) => ["Volatilitas opsi " + k, n(dv[k].value, 1), ok(dv[k].delta_7d) ? (dv[k].delta_7d > 0 ? "+" : "") + n(dv[k].delta_7d, 1) + " seminggu" : "–"]))));
-  put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam", "7 hari"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), chg(r.change_24h_pct), chg(r.change_7d_pct)])) : none("Datanya belum ada.")) +
+  put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam", "7 hari"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), chg(r.change_24h_pct), chg(r.change_7d_pct)])) : none("Data pergerakan 24 jam belum tersedia.")) +
     (x.market.rebound.length ? '<details class="fold"><summary>Turun jauh tapi mulai naik (' + x.market.rebound.length + ")</summary>" + table(["Koin", "Dari puncak", "7 hari", "30 hari"], x.market.rebound.map((r) => [r.symbol, pct(r.from_ath_pct, 0), chg(r.change_7d_pct), chg(r.change_30d_pct)])) + '<p class="note">Minimal 70% di bawah puncak. Bahan riset, bukan sinyal beli.</p></details>' : ""));
 
   /* LP */
   const lp = h.lp;
   put("lpcall", head("KEPUTUSAN RANGE LP", "green", lp.range ? badge(lp.range.toUpperCase(), lp.macro?.startsWith("WIDEN") ? "amber" : "green") : "") + (!lp.range ? lack("Keputusan range", "bond_regime") : "") + '<div class="exec-headline">' + esc(!lp.range ? "" : lp.conflict ? "Pakai " + lp.range.toLowerCase() + ". Volatilitas SOL lagi tenang, tapi bond regime stres, jadi yang dipakai yang lebih aman." : "Pakai " + lp.range.toLowerCase() + ", ikut bond regime: " + (d.bond.regime || "–") + ".") + '</div><a class="btn" href="#tools">Uji range di Tools →</a>');
-  put("hacks", head("INSIDEN KEAMANAN", "red", x.flows.hacks_30d.count + " kejadian, " + money(x.flows.hacks_30d.usd) + " dalam 30 hari") + (x.flows.hacks.length ? table(["Terbesar 120 hari", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.technique ? "<br><small>" + esc(r.technique) + "</small>" : "") }, [money(r.amount_usd), "down"], day(r.ts)])) : none("Datanya belum ada.")));
-  put("fees", head("FEE TERBESAR 7 HARI", "green", "dibanding minggu lalu") + (x.flows.fees.length ? table(["Protokol", "Fee 7 hari", "Berubah"], x.flows.fees.slice(0, 8).map((r) => [{ html: esc(r.name) + (ok(r.fees_30d) ? "<br><small>" + money((r.fees_30d * 365) / 30) + " setahun</small>" : "") }, money(r.fees_7d), chg(r.change_7d_pct)])) + '<p class="note">Setahun = fee 30 hari terakhir kalau jalannya tetap begini.</p>' : none("Datanya belum ada.")));
+  put("hacks", head("INSIDEN KEAMANAN", "red", x.flows.hacks_30d.count + " kejadian, " + money(x.flows.hacks_30d.usd) + " dalam 30 hari") + (x.flows.hacks.length ? table(["Terbesar 120 hari", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.technique ? "<br><small>" + esc(r.technique) + "</small>" : "") }, [money(r.amount_usd), "down"], day(r.ts)])) : none("Belum ada insiden keamanan tercatat dalam 120 hari.")));
+  put("fees", head("FEE TERBESAR 7 HARI", "green", "dibanding minggu lalu") + (x.flows.fees.length ? table(["Protokol", "Fee 7 hari", "Berubah"], x.flows.fees.slice(0, 8).map((r) => [{ html: esc(r.name) + (ok(r.fees_30d) ? "<br><small>" + money((r.fees_30d * 365) / 30) + " setahun</small>" : "") }, money(r.fees_7d), chg(r.change_7d_pct)])) + '<p class="note">Setahun = fee 30 hari terakhir kalau jalannya tetap begini.</p>' : none("Data fee protokol 7 hari belum tersedia.")));
   const TIER = { besar: "Protokol besar", menengah: "Menengah", tinggi: "Risiko tinggi" }, safe = x.macro.TNX?.value;
   put("yields", head("BUNGA STABLECOIN", "green", "dana minimal $50 juta") + (x.flows.yields.length ? Object.entries(TIER).map(([k, name]) => { const rows = x.flows.yields.filter((r) => r.tier === k); return rows.length ? table([name, "Kini", "30 hari"], rows.slice(0, k === "besar" ? 6 : 3).map((r) => [{ html: link(r.url, r.project.replace(/-/g, " ") + " " + r.symbol, "tlink") + "<br><small>" + esc(r.chain) + " · " + money(r.tvl) + "</small>" }, [pct(r.apy).replace("+", ""), ok(safe) && r.apy < safe ? "warn" : ""], pct(r.apy_30d).replace("+", "")])) : ""; }).join("") +
-    '<p class="note">' + (ok(safe) && x.flows.yields.some((r) => r.apy < safe) ? "Kuning = di bawah yield US 10Y (" + n(safe) + "%), jadi risikonya nggak dibayar. " : "") + "Kolom 30 hari itu rata-ratanya. Kalau bunga kini jauh di atasnya, biasanya sebentar. Ini daftar dari DefiLlama, bukan jaminan aman.</p>" : none("Datanya belum ada.")));
-  put("tvl", head("DANA PROTOKOL NAIK 7 HARI", "blue", "dana minimal $75 juta") + (x.flows.tvl_movers.length ? table(["Protokol", "Dana", "7 hari"], x.flows.tvl_movers.filter((r) => r.change_7d_pct > 0).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.listed_at && Date.now() / 1000 - r.listed_at < 180 * 86400 ? " " + badge("BARU", "blue") : "") + "<br><small>" + esc([r.category, r.chain].filter(Boolean).join(" · ")) + "</small>" }, money(r.tvl), chg(r.change_7d_pct)])) + '<p class="note">Dana bisa naik karena harga koinnya, bukan cuma setoran baru. Baru = tercatat kurang dari 180 hari.</p>' : none("Datanya belum ada.")));
+    '<p class="note">' + (ok(safe) && x.flows.yields.some((r) => r.apy < safe) ? "Kuning = di bawah yield US 10Y (" + n(safe) + "%), jadi risikonya nggak dibayar. " : "") + "Kolom 30 hari itu rata-ratanya. Kalau bunga kini jauh di atasnya, biasanya sebentar. Ini daftar dari DefiLlama, bukan jaminan aman.</p>" : none("Data bunga stablecoin belum tersedia.")));
+  put("tvl", head("DANA PROTOKOL NAIK 7 HARI", "blue", "dana minimal $75 juta") + (x.flows.tvl_movers.length ? table(["Protokol", "Dana", "7 hari"], x.flows.tvl_movers.filter((r) => r.change_7d_pct > 0).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.listed_at && Date.now() / 1000 - r.listed_at < 180 * 86400 ? " " + badge("BARU", "blue") : "") + "<br><small>" + esc([r.category, r.chain].filter(Boolean).join(" · ")) + "</small>" }, money(r.tvl), chg(r.change_7d_pct)])) + '<p class="note">Dana bisa naik karena harga koinnya, bukan cuma setoran baru. Baru = tercatat kurang dari 180 hari.</p>' : none("Data kenaikan TVL protokol belum tersedia.")));
 
   /* Berita & sistem */
-  put("predictions", head("PALING RAMAI DI POLYMARKET", "violet", "volume 24 jam") + (x.predictions.events.slice(0, 8).map((e) => '<div class="story">' + link(e.url, e.title, "") + '<div class="meta"><span>' + money(e.volume_24h) + "</span></div></div>").join("") || none("Datanya belum ada.")));
+  put("predictions", head("PALING RAMAI DI POLYMARKET", "violet", "volume 24 jam") + (x.predictions.events.slice(0, 8).map((e) => '<div class="story">' + link(e.url, e.title, "") + '<div class="meta"><span>' + money(e.volume_24h) + "</span></div></div>").join("") || none("Belum ada pasar prediksi aktif.")));
   const cn = [...["BTC", "HYPE", "SOL"].map((k) => [k, DATA?.holdings?.[k]?.news]), ["NVDA", DATA?.nvda?.news]].filter(([, v]) => v?.items?.length);
   put("coinnews", head("SENTIMEN PER ASET", "green") + (cn.map(([k, v]) => '<div class="kv"><span><b style="color:var(--ink)">' + k + "</b> · " + v.items.length + " judul</span>" + badge(v.sentiment_label || "NEUTRAL", ["green", "red", "amber", "blue"].includes(v.sentiment_tone) ? v.sentiment_tone : "neutral") + "</div>").join("") || lack("Sentimen per aset", "news")));
   const ST = { ok: ["AMAN", "green"], warn: ["CEK", "amber"], fail: ["GAGAL", "red"], off: ["MATI", "neutral"] };
@@ -552,11 +599,11 @@ function news() {
       (filter === "CRYPTO" && (["INSTITUSI", "DEFI"].includes(r.category) || r.assets.some((a) => !["IHSG", "^TNX"].includes(a))))) &&
     [r.title, ...r.assets, ...r.sources, ...(r.mine || [])].join(" ").toLowerCase().includes(term));
   $("count").textContent = rows.length + " judul";
-  document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filter === filter));
-  put("news", rows.slice(0, limit).map(story).join("") || none("Nggak ada judul yang cocok."));
+  document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
+  put("news", rows.slice(0, limit).map(story).join("") || none(term || filter !== "ALL" ? "Nggak ada judul yang cocok dengan filter aktif." : "Belum ada judul berita masuk."));
   $("more").hidden = rows.length <= limit;
 }
-$("filters").onclick = (e) => { if (e.target.dataset.filter) { filter = e.target.dataset.filter; limit = 15; news(); } };
+$("filters").onclick = (e) => { const btn = e.target.closest("[data-filter]"); if (btn) { filter = btn.dataset.filter; limit = 15; news(); } };
 $("search").oninput = () => { limit = 15; news(); };
 $("more").onclick = () => { limit += 15; news(); };
 
@@ -712,12 +759,13 @@ let timer, seq = 0;
 async function load() {
   if (STATIC_MODE) return;
   const ticket = ++seq; clearTimeout(timer); let delay = 30000;
+  if (!data) renderSkeletons();
   try {
     const r = await grab("/api/wire"); if (!r.ok) throw Error();
     const x = await r.json(); if (ticket !== seq) return;
     render(x); if (x.refreshing || !x.hub.ready) delay = 2500;
   } catch (e) {
-    if (ticket === seq) $("notice").textContent = data ? "Server nggak menjawab. Yang tampil adalah data terakhir." : "Server belum menjawab. Dicoba lagi sebentar.";
+    if (ticket === seq) setNotice(data ? "Server nggak menjawab. Menampilkan data terakhir." : "Server belum menjawab. Dicoba lagi otomatis.", true, true);
   } finally { if (ticket === seq) timer = setTimeout(load, document.hidden ? 300000 : delay); }
 }
 async function refresh() { const r = await grab("/api/wire/refresh", { method: "POST" }); if (r.ok) await load(); }
