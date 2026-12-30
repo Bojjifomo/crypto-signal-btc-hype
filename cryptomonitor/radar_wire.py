@@ -16,6 +16,7 @@ from urllib.request import (
 )
 import xml.etree.ElementTree as ET
 from .terminal_bridge import read_1bin_farmer
+from .wire_desk import build_hub, tag_news
 
 DAY = 86400
 CG = "https://api.coingecko.com/api/v3/"
@@ -39,13 +40,15 @@ YAHOO = dict(
     oil="CL=F",
     ihsg="^JKSE",
     usdidr="USDIDR=X",
+    nvda="NVDA",
 )
 SOURCES = {
     "cg_markets": (
         300,
         CG
-        + "coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=7d",
+        + "coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=7d,30d",
     ),
+    "cg_sectors": (1800, CG + "coins/categories?order=market_cap_desc"),
     "cg_global": (600, CG + "global"),
     "cg_btc90": (
         3600,
@@ -66,6 +69,7 @@ SOURCES = {
     "llama_stable_chart": (3600, SL + "stablecoincharts/all"),
     "llama_protocols": (1800, LL + "protocols"),
     "llama_hacks": (3600, LL + "hacks"),
+    "llama_yields": (21600, "https://yields.llama.fi/pools"),
     "hl_perps": (120, "https://api.hyperliquid.xyz/info"),
     "poly_crypto": (
         600,
@@ -85,12 +89,28 @@ SOURCES = {
             300,
             "https://query1.finance.yahoo.com/v8/finance/chart/"
             + quote(v)
-            + "?range=5d&interval=1d",
+            + "?range=6mo&interval=1d",
         )
         for k, v in YAHOO.items()
     },
     **{"rss_" + k: (600 if k == "rekt" else 300, v) for k, v in RSS.items()},
 }
+# CoinGecko mencampur narasi dengan portofolio VC, tema meme, dan kelompok "semua koin".
+NOT_SECTOR = re.compile(
+    r"portfolio|ecosystem|holdings|binance|coinlist|index|themed|inspired|affiliated|made in|securities|"
+    r"stablecoin|synthetic dollar|yield-bearing|proof of|smart contract platform|fork|boy.s club|"
+    r"\btokenized (assets|gold|commodit|treasur|money|credit)|real world assets",
+    re.I,
+)
+TVL_SKIP = {
+    "CEX", "Chain", "Liquid Staking", "Bridge", "Canonical Bridge", "Restaking", "Liquid Restaking",
+    "Stablecoin Issuer", "Stablecoin Wrapper", "Staking Pool", "Risk Curators",
+}
+BLUE_CHIP = {
+    "aave-v3", "sky-lending", "morpho-blue", "compound-v3", "spark-savings", "sparklend", "maple",
+    "fluid-lending", "euler-v2", "kamino-lend", "jupiter-lend", "hyperlend-pooled", "ethena-usde",
+}
+BREADTH_COINS = 200
 SCHEMA = """CREATE TABLE IF NOT EXISTS radar_cache(
 source TEXT PRIMARY KEY,payload TEXT,fetched_at INTEGER,attempted_at INTEGER NOT NULL,
 ok INTEGER NOT NULL CHECK(ok IN (0,1)),error TEXT,failures INTEGER NOT NULL DEFAULT 0,
@@ -421,6 +441,8 @@ def normalize(k, x, now):
                 volume_24h=num(r.get("total_volume")),
                 change_24h_pct=num(r.get("price_change_percentage_24h")),
                 change_7d_pct=num(r.get("price_change_percentage_7d_in_currency")),
+                change_30d_pct=num(r.get("price_change_percentage_30d_in_currency")),
+                from_ath_pct=num(r.get("ath_change_percentage")),
                 sparkline=[
                     num(v) for v in (r.get("sparkline_in_7d") or {}).get("price", [])
                 ],
@@ -433,7 +455,22 @@ def normalize(k, x, now):
                 and abs(num(r.get("price_change_percentage_7d_in_currency")) or 0) < 1.5
                 and r["symbol"].upper() not in {"BTC", "HYPE", "SOL", "ETH"}
             )
-        ][:100]
+        ][:BREADTH_COINS]
+    if k == "cg_sectors":
+        rows, groups = [], set()
+        for r in sorted(x, key=lambda r: -(num(r.get("market_cap")) or 0)):
+            change = num(r.get("market_cap_change_24h"))
+            # Lonjakan di atas 40% sehari hampir selalu koin baru masuk daftar, bukan harga.
+            if (num(r.get("market_cap")) or 0) < 1e9 or change is None or abs(change) > 40:
+                continue
+            top = tuple(sorted(r.get("top_3_coins_id") or [])) or (r["name"],)
+            if NOT_SECTOR.search(r["name"]) or top in groups:
+                continue
+            groups.add(top)
+            rows.append(
+                dict(name=r["name"], change_24h_pct=change, market_cap=num(r["market_cap"]))
+            )
+        return sorted(rows, key=lambda r: -r["change_24h_pct"])
     if k == "cg_global":
         d = x["data"]
         return dict(
@@ -465,6 +502,9 @@ def normalize(k, x, now):
                 change_7d_pct=pct(
                     v, num((r.get("circulatingPrevWeek") or {}).get("peggedUSD"))
                 ),
+                change_30d_pct=pct(
+                    v, num((r.get("circulatingPrevMonth") or {}).get("peggedUSD"))
+                ),
             )
             for r in x["peggedAssets"]
             if (v := num(r["circulating"].get("peggedUSD")))
@@ -479,6 +519,7 @@ def normalize(k, x, now):
                     ts=int(r["date"]),
                     amount_usd=num(r.get("amount")),
                     chain=str(r.get("chain") or ""),
+                    technique=r.get("technique") or r.get("classification"),
                     url=url(r.get("link")),
                 )
                 for r in x
@@ -486,32 +527,70 @@ def normalize(k, x, now):
             ],
             key=lambda r: -r["ts"],
         )
-    if k.startswith("llama_"):
-        field = {
-            "llama_fees": "fees_24h",
-            "llama_dexs": "volume_24h",
-            "llama_protocols": "tvl",
-        }[k]
+    if k == "llama_yields":
         rows = []
-        for r in x if field == "tvl" else x["protocols"]:
-            v = num(r.get("tvl" if field == "tvl" else "total24h"))
-            if v is None or (field == "tvl" and v < 75e6):
+        for r in x["data"]:
+            apy, tvl = num(r.get("apy")), num(r.get("tvlUsd"))
+            if not r.get("stablecoin") or r.get("ilRisk") != "no" or r.get("outlier"):
                 continue
+            if apy is None or not 0 < apy < 40 or (tvl or 0) < 50e6:
+                continue
+            tier = "tinggi" if apy >= 12 else "besar" if r["project"] in BLUE_CHIP else "menengah"
             rows.append(
                 dict(
-                    name=r["name"],
-                    symbol=r.get("symbol"),
-                    change_1d_pct=num(r.get("change_1d")),
-                    change_7d_pct=num(r.get("change_7d")),
-                    **{field: v},
+                    project=r["project"],
+                    symbol=r["symbol"],
+                    chain=r["chain"],
+                    tier=tier,
+                    apy=apy,
+                    apy_30d=num(r.get("apyMean30d")),
+                    tvl=tvl,
+                    url=url("https://defillama.com/yields/pool/" + quote(str(r["pool"]), safe="")),
                 )
             )
-        return sorted(
-            rows,
-            key=lambda r: (
-                -(abs(r["change_1d_pct"] or 0) if field == "tvl" else r[field])
-            ),
-        )[:20]
+        rows.sort(key=lambda r: -r["apy"])
+        return [r for t in ("besar", "menengah", "tinggi") for r in [r for r in rows if r["tier"] == t][:6]]
+    if k == "llama_protocols":
+        rows = [
+            dict(
+                name=r["name"],
+                category=r.get("category"),
+                chain=r.get("chain"),
+                tvl=v,
+                change_1d_pct=num(r.get("change_1d")),
+                change_7d_pct=num(r.get("change_7d")),
+                listed_at=num(r.get("listedAt")),
+            )
+            for r in x
+            if (v := num(r.get("tvl"))) is not None
+            and v >= 75e6
+            and r.get("category") not in TVL_SKIP
+        ]
+        # Di atas 500% seminggu biasanya cara hitung DefiLlama yang berubah.
+        rows = [r for r in rows if abs(r["change_7d_pct"] or 0) < 500]
+        return sorted(rows, key=lambda r: -(r["change_7d_pct"] or 0))[:20]
+    if k in ("llama_fees", "llama_dexs"):
+        field = "fees" if k == "llama_fees" else "volume"
+        rows = [
+            dict(
+                name=r["name"],
+                category=r.get("category"),
+                change_7d_pct=num(r.get("change_7dover7d")),
+                **{
+                    field + "_24h": v,
+                    field + "_7d": num(r.get("total7d")),
+                    field + "_30d": num(r.get("total30d")),
+                },
+            )
+            for r in x["protocols"]
+            if (v := num(r.get("total24h"))) is not None and r.get("category") != "Chain"
+        ]
+        rows.sort(key=lambda r: (-(r[field + "_7d"] or 0), -r[field + "_24h"]))
+        return dict(
+            total_7d=num(x.get("total7d")),
+            change_7d_pct=num(x.get("change_7dover7d")),
+            rows=rows[:20],
+        )
     if k == "hl_perps":
         rows = []
         for a, r in zip(x[0]["universe"], x[1], strict=True):
@@ -547,6 +626,11 @@ def normalize(k, x, now):
         d = x["chart"]["result"][0]
         meta = d["meta"]
         closes = [v for v in d["indicators"]["quote"][0]["close"] if v is not None]
+        history = [
+            dict(ts=ts, value=c)
+            for ts, c in zip(d.get("timestamp") or [], d["indicators"]["quote"][0]["close"])
+            if c is not None
+        ]
         v = float(meta["regularMarketPrice"])
         return dict(
             value=v,
@@ -554,6 +638,7 @@ def normalize(k, x, now):
                 v, closes[-2] if len(closes) > 1 else num(meta.get("previousClose"))
             ),
             as_of=meta.get("regularMarketTime"),
+            history=history[-90:],
         )
 
 
@@ -679,7 +764,13 @@ def desk_data(s, pulse, farmer):
         ),
         ihsg=watch,
         catalysts=[
-            dict(title=c.get("title"), when=c.get("when_label"), impact=c.get("tag"))
+            dict(
+                id=c.get("id"),
+                title=c.get("title"),
+                when=c.get("when_label"),
+                detail=c.get("detail"),
+                impact=c.get("tag"),
+            )
             for c in s.get("catalysts") or []
         ],
     )
@@ -688,33 +779,24 @@ def desk_data(s, pulse, farmer):
 def morning(tape, d):
     evidence = []
 
-    def fact(k, v, unit="", src="desk", ts=None, stale=False, signed=False):
+    def fact(k, v, unit="", src="desk", ts=None, stale=False):
         if v is None:
-            return "–"
+            return "—"
         evidence.append(
             dict(metric=k, value=v, source=src, as_of=ts or d["as_of"], stale=stale)
         )
-        if not unit and isinstance(v, int) and not isinstance(v, bool):
-            fmt = f"{v:+,d}" if signed else f"{v:,d}"
-        else:
-            fmt = f"{v:+,.2f}" if signed else f"{v:,.2f}"
+        fmt = f"{v:,d}" if (not unit and isinstance(v, int) and not isinstance(v, bool)) else f"{v:,.2f}"
         return f"{fmt}{unit}" + (" (stale)" if stale else "")
 
-    def quote_text(k, key="value", signed=False):
+    def quote_text(k, key="value"):
         q = tape[k] or {}
         return fact(
-            k,
-            q.get(key),
-            "%",
-            q.get("source"),
-            q.get("as_of"),
-            q.get("stale", False),
-            signed=signed,
+            k, q.get(key), "%", q.get("source"), q.get("as_of"), q.get("stale", False)
         )
 
-    price = quote_text("BTC", "change_pct", signed=True)
-    flow = quote_text("STABLE_7D", signed=True)
-    funding = quote_text("HL_BTC_FUNDING", signed=True)
+    price = quote_text("BTC", "change_pct")
+    flow = quote_text("STABLE_7D")
+    funding = quote_text("HL_BTC_FUNDING")
     y = quote_text("TNX") if tape["TNX"] else fact("10Y", d["bond"]["yield_10y"], "%")
     mult = " · ".join(
         k + " " + fact(k + " DCA", a["multiplier"], "×") for k, a in d["dca"].items()
@@ -733,27 +815,27 @@ def morning(tape, d):
     f = (tape["STABLE_7D"] or {}).get("value")
     apr = (tape["HL_BTC_FUNDING"] or {}).get("value")
     if p is None or f is None:
-        headline = "Syncing live BTC price and stablecoin flows"
+        headline = "Awaiting price and liquidity confirmation"
     elif p * f < 0:
-        headline = f"BTC {price} (24h) diverges from {flow} stablecoin flow (7d)"
-    elif f >= 0:
-        headline = f"BTC {price} (24h) backed by {flow} stablecoin inflow (7d)"
+        headline = (
+            f"Bitcoin and liquidity diverge: {price} in a day vs {flow} in a week"
+        )
     else:
-        headline = f"BTC {price} (24h) tracks {flow} stablecoin outflow (7d)"
+        headline = f"Bitcoin {price} in a day. Stablecoin supply {flow} in a week."
     return dict(
         headline=headline,
         bullets=[
-            f"US 10Y {y} · {d['bond']['regime'] or 'Bond regime pending'} · Stables 7d {flow}",
-            f"BTC funding {funding} APR · LP {d['lp']['mode'] or 'pending'}"
+            f"US 10Y {y} · {d['bond']['regime'] or 'Bond regime pending'} · Stable supply 7d {flow}",
+            f"BTC funding APR {funding} · LP {d['lp']['mode'] or 'pending'}"
             + (" · " + pulse if pulse else ""),
             f"DCA {mult} · {d['venue_status'] or 'Venue check pending'} · Farmer alerts {count}",
         ],
         regime=dict(
-            bull=f"Stablecoin inflow {flow} (7d)" if f is not None and f > 0 else None,
+            bull=f"Supply expansion {flow}" if f is not None and f > 0 else None,
             base=f"BTC 24h {price}" if p is not None else None,
-            bear=f"Stablecoin outflow {flow} (7d)"
+            bear=f"Liquidity drain {flow}"
             if f is not None and f < 0
-            else f"Long carry {funding} APR"
+            else f"Long carry {funding}"
             if apr is not None and apr > 0
             else None,
         ),
@@ -788,6 +870,12 @@ def synthesize(evidence):
                 str(i["value"]) for i in evidence
             }:
                 return line
+
+
+def share_up(coins, field):
+    """Berapa persen koin yang naik. None kalau datanya terlalu sedikit buat disimpulkan."""
+    known = [v for c in coins if (v := c.get(field)) is not None]
+    return round(sum(v > 0 for v in known) / len(known) * 100, 1) if len(known) >= 50 else None
 
 
 def snapshot(rows, desk, now):
@@ -843,7 +931,31 @@ def snapshot(rows, desk, now):
         )
     if macro.get("TYX"):
         desk["bond"]["yield_30y"] = macro["TYX"]["value"]
-    coins = data.get("cg_markets", [])
+    # The page never draws per-coin sparklines, and they are most of the payload.
+    coins = [
+        {f: v for f, v in c.items() if f != "sparkline"}
+        for c in data.get("cg_markets", [])
+    ]
+    breadth = dict(
+        coins=len(coins),
+        up_24h_pct=share_up(coins, "change_24h_pct"),
+        up_7d_pct=share_up(coins, "change_7d_pct"),
+    )
+    rebound = sorted(
+        (
+            c
+            for c in coins[:100]
+            if (c.get("from_ath_pct") or 0) <= -70 and (c.get("change_7d_pct") or 0) > 0
+        ),
+        key=lambda c: -c["change_7d_pct"],
+    )[:8]
+    coins = coins[:100]
+    # Cache dari versi lama masih berupa daftar. Dilewat sampai penarikan berikutnya.
+    fees, dexs = (
+        p if isinstance(p := data.get(k), dict) else {} for k in ("llama_fees", "llama_dexs")
+    )
+    hacks = data.get("llama_hacks", [])
+    recent = [h for h in hacks if h["ts"] >= now - 30 * DAY]
     tape = {
         s: next(
             (
@@ -900,6 +1012,11 @@ def snapshot(rows, desk, now):
         health=health,
         tape=tape,
         macro=macro,
+        charts={
+            s.upper(): r["history"]
+            for s in YAHOO
+            if (r := data.get("yahoo_" + s)) and r.get("history")
+        },
         desk=desk,
         news=news,
         brief=morning(tape, desk),
@@ -908,22 +1025,42 @@ def snapshot(rows, desk, now):
             "coins": coins,
             "btc_90d": data.get("cg_btc90", []),
             "fear_greed": fng,
+            "breadth": breadth,
+            "sectors": data.get("cg_sectors", []),
+            "rebound": rebound,
             "movers": sorted(coins, key=lambda c: -abs(c["change_24h_pct"] or 0))[:10],
         },
         flows=dict(
-            fees=data.get("llama_fees", []),
-            dexs=data.get("llama_dexs", []),
+            fees=fees.get("rows", []),
+            fees_7d=fees.get("total_7d"),
+            fees_7d_pct=fees.get("change_7d_pct"),
+            dexs=dexs.get("rows", []),
+            dex_7d=dexs.get("total_7d"),
+            dex_7d_pct=dexs.get("change_7d_pct"),
             stablecoins=data.get("llama_stables", []),
             stable_180d=stable,
             stable_7d_pct=flow,
             tvl_movers=data.get("llama_protocols", []),
-            hacks=data.get("llama_hacks", []),
+            stable_30d_pct=delta(stable, 30, True) if stable else None,
+            yields=data.get("llama_yields", []),
+            hacks=hacks,
+            hacks_30d=dict(count=len(recent), usd=sum(h["amount_usd"] or 0 for h in recent)),
         ),
         derivatives=dict(perps=perps, dvol=dv),
         predictions=data.get(
             "poly_crypto", dict(ladders=dict(BTC=[], ETH=[], SOL=[]), events=[])
         ),
     )
+
+
+def hub(s, result, now):
+    """Analysis layer. A malformed desk section degrades to feeds only, never a 500."""
+    result["news"] = tag_news(result["news"])
+    for payload in (s, {}):
+        with suppress(Exception):
+            view = build_hub(payload, result, now)
+            json.dumps(view, allow_nan=False)
+            return view
 
 
 def failure(exc, prev, now):
@@ -986,9 +1123,18 @@ class WireState:
         self.busy = False
         self.due = 0
         self.last_manual = -100
-        self.result = snapshot({}, desk_data({}, {}, {}), int(time.time()))
+        now = int(time.time())
+        self.result = snapshot({}, desk_data({}, {}, {}), now)
+        self.result["hub"] = hub({}, self.result, now)
         self.ai_key = None
         self.ai = None
+        self.farmer = {}
+        self.desk_snapshot = {}
+
+    def nudge(self):
+        """Republish on the next poll instead of waiting out the 15s gap."""
+        with self.lock:
+            self.due = 0
 
     def schedule(self, force=False):
         with self.lock:
@@ -1011,14 +1157,24 @@ class WireState:
 
     def publish(self):
         with self.state._lock:
-            s = self.state._snapshot or {}
+            # Saving a catalyst or a setting drops the warm snapshot. Keep showing the
+            # last one until the rebuild at the end of run() lands.
+            s = self.state._snapshot or self.desk_snapshot
             pulse = self.state._pulse_cache.get(24) or {}
         try:
             desk = desk_data(s, pulse, self.farmer)
             json.dumps(desk, allow_nan=False)
         except Exception:
-            desk = desk_data({}, {}, self.farmer)
-        result = snapshot(self.rows, desk, int(time.time()))
+            s, desk = {}, desk_data({}, {}, self.farmer)
+        self.desk_snapshot = s
+        now = int(time.time())
+        result = snapshot(self.rows, desk, now)
+        result["hub"] = hub(s, result, now)
+        dca = self.state.cfg.get("dca", {})
+        result["hub"]["base_idr"] = {
+            "BTC": dca.get("btc_base_idr"),
+            "HYPE": dca.get("hype_base_idr"),
+        }
         if result["brief"]["evidence"] == self.ai_key:
             result["brief"]["synthesis"] = self.ai
         self.result = result
@@ -1091,6 +1247,9 @@ class WireState:
                     if db is not None:
                         with suppress(sqlite3.Error):
                             save(db, k, self.rows[k])
+            if self.state._thread and not self.state.has_warm_snapshot():
+                self.state.get_snapshot()
+                self.publish()
             evidence = self.result["brief"]["evidence"]
             if evidence != self.ai_key:
                 self.ai = synthesize(evidence)

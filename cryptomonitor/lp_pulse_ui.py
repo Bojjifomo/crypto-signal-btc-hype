@@ -277,7 +277,7 @@ def render_lp_pulse_html(
 <header class="toolbar">
   <div class="toolbar-inner">
     <div class="tb-group">
-      <a class="btn" id="btnBackDesk" href="/">← Briefing Desk</a>
+      <a class="btn" id="btnBackDesk" href="/">← The Wire</a>
       <div class="seg" role="tablist" aria-label="Chain">
         <button id="tab-solana" class="active" onclick="setChain('solana')">Solana DLMM</button>
         <button id="tab-elysium" onclick="setChain('elysium')">Elysium</button>

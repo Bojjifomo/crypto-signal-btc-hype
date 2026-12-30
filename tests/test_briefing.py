@@ -312,7 +312,7 @@ def test_http_server_routes_offline(tmp_path: Path):
         with urllib.request.urlopen(f"{base}/api/health", timeout=5) as r:
             assert json.load(r)["ok"] is True
 
-        with urllib.request.urlopen(f"{base}/", timeout=5) as r:
+        with urllib.request.urlopen(f"{base}/desk", timeout=5) as r:
             html = r.read().decode("utf-8")
             assert "FOREX FACTORY" in html
             assert "NVDA HOLDING SPOTLIGHT" in html

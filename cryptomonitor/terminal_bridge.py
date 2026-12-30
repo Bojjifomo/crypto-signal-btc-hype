@@ -14,9 +14,12 @@ bila terpasang di Mac mini — tanpa pernah memanggil RPC berbayar atau menulis 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
+
+from .desk_jobs import bounded
 
 
 def _first_existing(paths: list[str | None]) -> Path | None:
@@ -280,6 +283,35 @@ def _resolve_db_override(raw: str | None, db_name: str = "wallets.db") -> Path |
     return None
 
 
+# macOS nahan akses ke folder ini sampai ada yang klik Allow di layar Mac-nya. Selama itu panggilannya nyangkut.
+_GUARDED = ("Desktop", "Documents")
+_SKIP_HOME = {"Library", "Downloads", "Movies", "Music", "Pictures", "Public", "Applications", *_GUARDED}
+_blocked: set[str] = set()
+
+
+def _reachable(root: Path) -> bool:
+    if root.name not in _GUARDED:
+        return True
+    try:
+        bounded(("folder", str(root)), lambda: next(os.scandir(root), None),
+                0.05 if root.name in _blocked else 1.5)  # Yang sudah ketahuan ditahan nggak ditunggu lagi.
+        _blocked.discard(root.name)
+        return True
+    except (OSError, TimeoutError):
+        _blocked.add(root.name)
+        return False
+
+
+def _glob(root: Path, pat: str):
+    """Seperti root.glob, tapi dari home nggak masuk folder sistem dan folder yang butuh izin."""
+    if root != Path.home() or not pat.startswith("*/"):
+        yield from root.glob(pat)
+        return
+    for child in root.iterdir():
+        if child.name not in _SKIP_HOME and not child.name.startswith(".") and child.is_dir():
+            yield from child.glob(pat[2:])
+
+
 def _find_matching_file(
     roots: list[Path],
     rel_patterns: list[str],
@@ -290,11 +322,11 @@ def _find_matching_file(
     matches: list[Path] = []
     seen: set[str] = set()
     for root in roots:
-        if not root.is_dir():
+        if not root.is_dir() or not _reachable(root):
             continue
         for pat in rel_patterns:
             try:
-                for cand in root.glob(pat):
+                for cand in _glob(root, pat):
                     if not cand.is_file():
                         continue
                     s = str(cand).lower()
@@ -325,11 +357,11 @@ def _find_matching_dir(
 ) -> Path | None:
     matches: list[Path] = []
     for root in roots:
-        if not root.is_dir():
+        if not root.is_dir() or not _reachable(root):
             continue
         for pat in rel_patterns:
             try:
-                for cand in root.glob(pat):
+                for cand in _glob(root, pat):
                     if not cand.is_dir():
                         continue
                     s = str(cand).lower()
@@ -684,6 +716,7 @@ def read_all_terminals(settings: dict) -> dict:
     )
     return {
         "connected_count": connected_count,
+        "blocked": sorted(_blocked),
         "lp_terminal": lp_term_info,
         "lp_alpha": lp_alpha,
         "rh": rh_info,

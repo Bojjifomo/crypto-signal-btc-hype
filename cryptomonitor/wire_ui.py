@@ -1,1729 +1,731 @@
-"""Self-contained broadsheet UI for The Crypto Wire (/wire).
+"""Bagian The Wire yang ditanam di halaman utama (briefing_ui.py): chart, analisa, berita, tools, sistem.
 
-Remote values only enter escaped text nodes. Zero external CDNs or network
-egress from the browser. Semantic tokens support warm Paper and Night modes.
+Desk lama tetap jadi fondasi tampilan. Modul ini cuma menambah kartu dengan komponen yang sama
+(.card, .badge, table.ed, .btn), jadi satu halaman satu gaya. Data dari /api/wire, dan semua
+nilai remote masuk lewat esc() atau link().
 """
 
-from html import escape
-
-_FILTERS = (
-    ("ALL", "All"),
-    ("MAKRO", "Macro"),
-    ("CRYPTO", "Crypto"),
+FILTERS = (
+    ("MINE", "Buat lo"),
+    ("ALL", "Semua"),
+    ("MAKRO", "Makro"),
+    ("CRYPTO", "Kripto"),
     ("DEFI", "DeFi"),
-    ("REGULASI", "Policy"),
-    ("SECURITY", "Security"),
+    ("REGULASI", "Regulasi"),
+    ("SECURITY", "Keamanan"),
     ("IHSG", "IHSG"),
 )
 
+TABS = (
+    ("hari-ini", "Hari Ini"),
+    ("terminal", "Terminal"),
+    ("aset", "Aset"),
+    ("ihsg", "IHSG"),
+    ("makro", "Makro & ETF"),
+    ("lp", "LP"),
+    ("berita", "Berita"),
+    ("tools", "Tools"),
+    ("sistem", "Sistem"),
+)
 
-def render_wire_html() -> str:
-    return PAGE.replace(
-        "@FILTERS@",
-        "".join(
-            f'<button type="button" data-filter="{escape(code)}" aria-pressed="{"true" if code == "ALL" else "false"}">{escape(label)}</button>'
-            for code, label in _FILTERS
-        ),
-    )
+TAB_LINKS = "".join(
+    f'<a class="nav-chip" href="#{k}" data-tab="{k}">{label.replace("&", "&amp;")}</a>' for k, label in TABS
+)
 
+HUB_CSS = r"""
+/* --- Tab & mode tampilan --- */
+.tab { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 62px; }
+html[data-view="tabs"] .tab:not(.on) { display: none; }
+html[data-view="card"] .tab:not(.in-card), html[data-view="card"] .hub, html[data-static] .hub { display: none !important; }
+.nav-bar { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid transparent; }
+.nav-bar.stuck { border-bottom-color: var(--border-strong); }
+.nav-chip[aria-current="page"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.wm { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-size: 23px; font-weight: 700; letter-spacing: -.02em; }
+.wm i { color: var(--red); }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.grid-2.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+html[data-view="card"] #execGrid, html[data-static] #execGrid { grid-template-columns: minmax(0, 1fr); }
+html[data-static] #btnViewTabs, html[data-static] [data-tab="berita"], html[data-static] [data-tab="sistem"] { display: none; }
+#t-sistem .grid-2, #t-berita .grid-2 { align-items: start; }
+@media (max-width: 920px) { .grid-2, .grid-2.even { grid-template-columns: minmax(0, 1fr); } }
+.card-meta .badge { white-space: normal; }
+.etf-cell::after { right: 0 !important; }
+.conclusion-box:empty { display: none; }
+.more { display: inline-flex; align-items: center; min-height: 34px; font-size: 13px; font-weight: 650; color: var(--blue); text-decoration: none; }
+.more:hover { text-decoration: underline; }
+.up { color: var(--green); } .down { color: var(--red); } .warn { color: var(--amber); }
+.note { font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
+#notice:not(:empty) { padding: 10px 14px; border-radius: 12px; background: var(--blue-bg); color: var(--blue); font-size: 13.5px; font-weight: 600; }
 
-PAGE = r"""<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:,"><title>The Crypto Wire · Macro, On-Chain &amp; Desk</title>
-<style>
-:root {
-  --paper: #f7f4ed;
-  --surface: #fffdf8;
-  --wash: #efeae0;
-  --ink: #191714;
-  --ink-2: #48433c;
-  --dim: #615c53;
-  --red: #a61c1c;
-  --red-bg: #fbe9e8;
-  --green: #14633e;
-  --green-bg: #e5f4ec;
-  --amber: #9a5b0a;
-  --amber-bg: #fbf1df;
-  --rule: #cfc8ba;
-  --rule-strong: #23201c;
-  --tape-bg: #1b1916;
-  --tape-ink: #f4f0e8;
-  --tape-dim: #b8b1a5;
-  --tape-rule: rgba(244, 240, 232, 0.14);
-  --tape-up: #7be8b0;
-  --tape-down: #ff9490;
-  --focus: #14633e;
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  --mono: "SF Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --z-popover: 20;
-  --z-sticky: 30;
-  color-scheme: light;
-}
-:root.dark {
-  --paper: #131210;
-  --surface: #1b1916;
-  --wash: #221f1b;
-  --ink: #f3efe7;
-  --ink-2: #cac4b8;
-  --dim: #9e978b;
-  --red: #f2746e;
-  --red-bg: rgba(242, 116, 110, 0.16);
-  --green: #5ad699;
-  --green-bg: rgba(90, 214, 153, 0.15);
-  --amber: #f0b054;
-  --amber-bg: rgba(240, 176, 84, 0.15);
-  --rule: #38332c;
-  --rule-strong: #e8e2d6;
-  --tape-bg: #0c0b09;
-  --tape-ink: #f3efe7;
-  --tape-dim: #a19a8e;
-  --tape-rule: rgba(243, 239, 231, 0.12);
-  --tape-up: #6ee7a8;
-  --tape-down: #ff8e8a;
-  --focus: #5ad699;
-  color-scheme: dark;
-}
-* {
-  box-sizing: border-box;
-  min-width: 0;
-}
-html {
-  background: var(--paper);
-}
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font: 14px/1.5 var(--sans);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-  -webkit-font-smoothing: antialiased;
-}
-.wrapper {
-  max-width: 1560px;
-  margin: 0 auto;
-  padding: 0 clamp(14px, 2.2vw, 32px) 56px;
-}
+.top-right { flex: 1 1 auto; } .top-right #btnLpPulse { margin-left: auto; }
+input[type="range"] { accent-color: var(--rule); } input[type="checkbox"] { accent-color: var(--green); }
 
-/* Interactive controls */
-a,
-button,
-input,
-summary {
-  font: inherit;
-  color: inherit;
-}
-a {
-  text-decoration: none;
-  transition: color 150ms var(--ease-out);
-}
-a:hover,
-summary:hover {
-  color: var(--red);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-button,
-input,
-summary,
-nav a {
-  min-height: 44px;
-}
-button,
-summary,
-nav a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-button,
-input {
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  padding: 0 12px;
-  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 120ms var(--ease-out);
-}
-button {
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-button:hover {
-  border-color: var(--rule-strong);
-  background: var(--wash);
-}
-button:active {
-  transform: scale(0.98);
-}
-button[aria-pressed="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
-button:disabled,
-button[aria-busy="true"] {
-  opacity: 0.65;
-  cursor: progress;
-}
-.btn-primary {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
-.btn-primary:hover {
-  background: var(--ink-2);
-  border-color: var(--ink-2);
-  color: var(--paper);
-}
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
+/* --- Chart --- */
+.ch { position: relative; }
+.ch-plot { position: absolute; inset: 0 58px 0 0; touch-action: pan-y; cursor: crosshair; }
+.ch.bare .ch-plot { right: 0; }
+.ch svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ch-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--rule); border: 2px solid var(--surface); box-sizing: content-box; margin: -6.5px; pointer-events: none; }
+.ch-y { position: absolute; right: 0; width: 48px; font: 600 11.5px/14px var(--mono); margin-top: -7px; color: var(--ink-3); white-space: nowrap; letter-spacing: -.03em; }
+.ch-y.now { color: var(--ink); font-weight: 800; }
+.ch-y.z1 { color: var(--green); } .ch-y.z2 { color: var(--blue); } .ch-y.rk { color: var(--red); } .ch-y.ma { color: var(--amber); }
+.ch-x { display: flex; justify-content: space-between; margin-right: 58px; font: 12px var(--mono); color: var(--ink-3); padding-top: 4px; }
+.ch-cur { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-3); pointer-events: none; }
+.ch-tip { position: absolute; top: -8px; z-index: 3; background: var(--ink); color: var(--surface); font: 600 12px/1 var(--mono); padding: 6px 8px; border-radius: 7px; white-space: nowrap; pointer-events: none; }
 
-/* Type helpers */
-.num {
-  white-space: nowrap;
-}
-.num,
-time,
-small,
-.tag,
-.ticker,
-table,
-.metric,
-#health,
-.pill,
-svg text {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-}
-small,
-time,
-.tag,
-.muted {
-  color: var(--dim);
-}
-small,
-.tag,
-time {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.red,
-.down {
-  color: var(--red);
-}
-.up {
-  color: var(--green);
-}
+/* --- Pita harga --- */
+.tape { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.tape > div { padding: 12px 13px 10px; border-left: 1px solid var(--border); min-width: 0; }
+.tape > div:first-child { border-left: 0; }
+.tape span { display: block; font-size: 12px; font-weight: 650; color: var(--ink-3); white-space: nowrap; }
+.tape b { display: block; font: 780 16px/1.35 var(--mono); letter-spacing: -.03em; white-space: nowrap; }
+.tape em { font: 650 12px var(--mono); font-style: normal; color: var(--ink-3); }
+.tape em.up { color: var(--green); } .tape em.down { color: var(--red); }
+.tape .ch { margin-top: 6px; pointer-events: none; } .tape .ch-dot { display: none; }
+@media (max-width: 1080px) { .tape { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tape > div:nth-child(4n+1) { border-left: 0; } .tape > div:nth-child(n+5) { border-top: 1px solid var(--border); } }
+@media (max-width: 600px) { .tape { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tape > div:nth-child(odd) { border-left: 0; } .tape > div:nth-child(n+3) { border-top: 1px solid var(--border); } }
 
-/* Market Tape */
-.ticker {
-  position: sticky;
-  z-index: var(--z-sticky);
-  top: 0;
-  background: var(--tape-bg);
-  color: var(--tape-ink);
-  border-bottom: 1px solid var(--tape-rule);
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
-  font-size: 12px;
-}
-.ticker::-webkit-scrollbar {
-  display: none;
-}
-.tick {
-  flex: 1 0 auto;
-  min-width: 96px;
-  padding: 7px 10px;
-  text-align: center;
-  border-right: 1px solid var(--tape-rule);
-  scroll-snap-align: start;
-}
-.tick:last-child {
-  border-right: 0;
-}
-.tick b {
-  color: var(--tape-dim);
-  display: block;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  margin-bottom: 1px;
-}
-.tick .up {
-  color: var(--tape-up);
-}
-.tick .down {
-  color: var(--tape-down);
-}
+.exec-card .pills-row { margin: 13px 0 0; }
 
-/* Masthead */
-header,
-nav,
-.spread {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-header {
-  padding: 18px 0 14px;
-  border-bottom: 3px double var(--rule-strong);
-  gap: 14px;
-}
-.brand-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.brand {
-  font: 700 clamp(30px, 3vw, 46px)/0.96 var(--serif);
-  letter-spacing: -0.025em;
-  color: var(--ink);
-}
-.brand i {
-  font-style: italic;
-  color: var(--red);
-}
-.edition-line {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-nav {
-  position: relative;
-  font-size: 13px;
-  font-weight: 600;
-  gap: 6px;
-}
-.nav-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-right: 6px;
-}
-nav a {
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-}
-nav a:hover {
-  background: var(--wash);
-  color: var(--ink);
-  text-decoration: none;
-}
-.nav-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-#health {
-  font-size: 11px;
-  font-weight: 650;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: var(--surface);
-  padding: 0 12px;
-  gap: 6px;
-  list-style: none;
-}
-#health::-webkit-details-marker {
-  display: none;
-}
-.health-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
-  flex: none;
-}
-.health-dot.warn {
-  background: var(--amber);
-}
-.health-dot.err {
-  background: var(--red);
-}
-#sources {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: var(--z-popover);
-  background: var(--surface);
-  width: min(360px, 92vw);
-  padding: 12px 14px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-md);
-  box-shadow: 0 12px 30px rgba(20, 16, 12, 0.16);
-  max-height: 62vh;
-  overflow: auto;
-}
-.sources-head {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-  padding-bottom: 6px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--rule);
-}
+/* --- Yang perlu dicek --- */
+.acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+@media (max-width: 920px) { .acts { grid-template-columns: minmax(0, 1fr); } }
+.act { background: var(--surface-alt); border: 1px solid var(--border); border-left: 4px solid var(--blue); border-radius: 13px; padding: 13px 15px; display: flex; flex-direction: column; gap: 5px; }
+.act.warning { border-left-color: var(--pill-amber-bar); } .act.critical { border-left-color: var(--red); background: var(--red-bg); }
+.act h3 { margin: 0; font-size: 15px; font-weight: 720; line-height: 1.35; }
+.act p { margin: 0; font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.act p.do { color: var(--ink); font-weight: 620; }
+.act .foot { margin-top: auto; padding-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 
-/* Status Notice Banner */
-.notice-bar {
-  margin: 12px 0 0;
-  padding: 9px 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--wash);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12.5px;
-  color: var(--ink-2);
-}
-.notice-bar.is-error {
-  border-color: var(--red);
-  background: var(--red-bg);
-  color: var(--red);
-  font-weight: 600;
-}
-.notice-bar button {
-  padding: 0 12px;
-  font-size: 12px;
-}
+/* --- Neraca makro --- */
+.driver { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.driver b { font-weight: 650; display: block; line-height: 1.3; } .driver small { font-size: 12px; color: var(--ink-3); }
+.driver strong { font: 700 13.5px var(--mono); }
+.gauge { height: 8px; border-radius: 9px; background: var(--border-strong); position: relative; overflow: hidden; }
+.gauge::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface); }
+.gauge i { position: absolute; top: 0; bottom: 0; width: 50%; } .gauge .neg { left: 0; background: var(--red); } .gauge .pos { left: 50%; background: var(--green); }
 
-/* 3-Column Broadsheet Grid */
-main {
-  display: grid;
-  grid-template-columns: minmax(250px, 1fr) minmax(0, 2.05fr) minmax(250px, 1fr);
-  grid-template-areas: "left center right";
-  margin-top: 18px;
-  align-items: start;
-}
-.left {
-  grid-area: left;
-  padding-right: 18px;
-}
-.right {
-  grid-area: right;
-  padding-left: 18px;
-}
-.center {
-  grid-area: center;
-  border-inline: 1px solid var(--rule);
-  padding: 0 24px;
-}
-section {
-  border-top: 2px solid var(--rule-strong);
-  margin-bottom: 24px;
-}
-.panel-priority {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-top: 3px solid var(--rule-strong);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px 10px;
-}
-.panel-priority h2 {
-  padding-top: 0;
-}
+/* --- Posisi ringkas --- */
+.minis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+@media (max-width: 1080px) { .minis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .minis { grid-template-columns: minmax(0, 1fr); } }
+.mini { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 16px; padding: 14px 15px 12px; color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+a.mini:hover { border-color: var(--rule); }
+.mini .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mini .row.top { align-items: center; }
+.mini .where { font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--border); padding-top: 8px; }
+.mini .where b { color: var(--ink); }
 
-h1,
-h3 {
-  font-family: var(--serif);
-  margin: 0;
-  line-height: 1.08;
-}
-h1 {
-  text-wrap: balance;
-  font-size: clamp(28px, 2.75vw, 44px);
-  letter-spacing: -0.025em;
-  margin: 10px 0 14px;
-}
-h2 {
-  margin: 0 0 8px;
-  padding: 9px 0 7px;
-  font: 700 11px/1.2 var(--sans);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  border-bottom: 1px solid var(--rule);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.subhead {
-  margin: 12px 0 4px;
-  padding-bottom: 4px;
-  font: 700 10.5px/1.2 var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-  border-bottom: 1px solid var(--rule);
-}
-h3 {
-  font-size: 22px;
-  letter-spacing: -0.015em;
-}
-p {
-  margin: 7px 0;
-  max-width: 68ch;
-  text-wrap: pretty;
-}
+.reads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+@media (max-width: 1080px) { .reads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .reads { grid-template-columns: minmax(0, 1fr); } }
+.read { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 13px; padding: 13px 15px; display: flex; flex-direction: column; gap: 5px; }
+.read h3 { margin: 0; font-size: 14.5px; font-weight: 720; line-height: 1.35; } .read p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
+.read .tags { margin-top: auto; padding-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
 
-/* Hero Morning Edition */
-.hero {
-  border-top: 4px solid var(--red);
-  padding-top: 12px;
-}
-.kicker {
-  font-weight: 800;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--red);
-}
-ol {
-  list-style: none;
-  counter-reset: line;
-  padding: 0;
-  margin: 4px 0 16px;
-}
-li {
-  counter-increment: line;
-  display: flex;
-  align-items: baseline;
-  gap: 11px;
-  padding: 8px 0;
-  border-top: 1px dotted var(--rule);
-  font-size: 14px;
-  line-height: 1.48;
-}
-li:before {
-  flex: none;
-  content: "0" counter(line);
-  font: 700 12px var(--mono);
-  color: var(--red);
-}
-.regimes {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1px;
-  background: var(--rule);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  font-size: 12px;
-}
-.regimes div {
-  padding: 10px 11px;
-  background: var(--surface);
-  border-top: 3px solid var(--rule);
-}
-.regimes div:first-child {
-  border-top-color: var(--green);
-}
-.regimes div:last-child {
-  border-top-color: var(--red);
-}
-.regimes b {
-  display: block;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  margin-bottom: 4px;
-}
-.synth-note {
-  margin-top: 12px;
-  padding: 9px 11px;
-  background: var(--wash);
-  border-radius: var(--radius-sm);
-  font-size: 12.5px;
-  color: var(--ink-2);
-}
+/* --- Berita --- */
+.hub .ed small { font-weight: 500; color: var(--ink-3); } .hub .tbl-wrap + .tbl-wrap { margin-top: 14px; }
+.tlink { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; text-transform: capitalize; }
+.story { padding: 11px 0; border-top: 1px solid var(--border); }
+.story:first-child { border-top: 0; padding-top: 2px; }
+.story > a, .story > .t { display: block; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 640; line-height: 1.42; overflow-wrap: anywhere; }
+.story > a:hover { color: var(--blue); text-decoration: underline; }
+.story .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-top: 5px; font-size: 12.5px; color: var(--ink-3); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.inp, .fields input, .fields select { width: 100%; border: 1px solid var(--border-strong); background: var(--surface-alt); color: var(--ink); border-radius: 10px; padding: 9px 11px; font: 600 14px var(--mono); min-width: 0; }
+.inp { font: 14px var(--sans); }
 
-/* Badges & Metrics */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-.pill-up {
-  background: var(--green-bg);
-  color: var(--green);
-}
-.pill-down {
-  background: var(--red-bg);
-  color: var(--red);
-}
-.pill-warn {
-  background: var(--amber-bg);
-  color: var(--amber);
-}
-.pill-neutral {
-  background: var(--wash);
-  color: var(--ink-2);
-}
+/* --- Tools --- */
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin: 14px 0; }
+.fields label { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; font-size: 13px; font-weight: 620; color: var(--ink-2); }
+.out { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; font-size: 13.5px; }
+.out p { margin: 10px 0 0; } .out .ed { margin-top: 10px; } .out .ed tbody tr:nth-child(even) td { background: none; } .out .ed td, .out .ed th { padding-left: 0; }
+.big { display: block; font: 780 22px/1.3 var(--mono); letter-spacing: -.03em; }
+.kv { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--ink-2); }
+.kv:first-child { border-top: 0; } .kv strong { font-family: var(--mono); text-align: right; } .kv strong:not(.up,.down,.warn) { color: var(--ink); }
+.bar-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; padding: 4px 0; }
+.bar-row i { display: block; height: 9px; border-radius: 3px; background: var(--red); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.svc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.svc:first-child { border-top: 0; } .svc small, .chk small { color: var(--ink-3); font-size: 12.5px; }
+.chk { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13.5px; align-items: start; }
+.chk:first-child { border-top: 0; }
+details.fold > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--ink-2); padding: 9px 0; }
 
-.metric {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 0;
-  font-size: 12px;
-  border-bottom: 1px dotted var(--rule);
+dialog { border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); color: var(--ink); width: min(560px, calc(100vw - 28px)); padding: 14px; margin-top: 12vh; box-shadow: 0 24px 70px rgba(0,0,0,.3); }
+dialog::backdrop { background: rgba(20,18,15,.45); }
+#cmds { max-height: 46vh; overflow: auto; margin-top: 8px; }
+#cmds button { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 42px; border: 0; background: none; color: var(--ink); font: 600 14px var(--sans); padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+#cmds button.on { background: var(--surface-alt); } #cmds small { color: var(--ink-3); font-weight: 500; }
+#toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 99; background: var(--ink); color: var(--surface); font-weight: 650; font-size: 14px; padding: 11px 18px; border-radius: 11px; max-width: calc(100vw - 28px); }
+#toast[hidden] { display: none; }
+@media (max-width: 780px) {
+  .btn, .nav-chip, .seg button, .chain-tabs button, .inp, .fields input, .fields select, .s-inp input, .scanner-filters select, .field input, .field select, details > summary, .more, .del-x, .epill-del { min-height: 44px; }
+  .btn, .del-x, .epill-del { min-width: 44px; justify-content: center; } .nav-chip { display: inline-flex; align-items: center; padding: 5px 15px; font-size: 14px; }
+  .inp, .fields input, .fields select, .s-inp input, .field input, .field select, .field textarea { font-size: 16px; }
+  details > summary { padding-top: 12px !important; } .tiny-link { padding: 8px 10px; }
+  .bar-row { grid-template-columns: 82px minmax(0, 1fr) auto; }
 }
-.metric:last-of-type {
-  border-bottom: 0;
+@media (max-width: 600px) {
+  .topbar-inner { padding: 10px 16px; gap: 9px; } .brand-group, .brand-group > div:last-child { min-width: 0; } #syncAge { overflow: hidden; text-overflow: ellipsis; } .title-sub { flex-wrap: nowrap; white-space: nowrap; font-size: 12px; letter-spacing: -.04em; }
+  #clockLocal, #clockLocal + span, .week-date, #btnCopyDig, #btnAddCat, #find .muted { display: none; }
+  .top-right { flex: 1 1 100%; gap: 6px; } .top-right .seg { width: 100%; } .top-right .seg button { flex: 1; } .top-right #btnLpPulse { margin-left: 0; flex: 1; justify-content: center; }
+  .top-right .btn { padding-left: 9px; padding-right: 9px; }
 }
-.metric span {
-  color: var(--ink-2);
-}
-.metric strong {
-  text-align: right;
-  font-weight: 650;
-  min-width: min(9ch, 45%);
-}
-.alert {
-  border: 1px solid var(--red);
-  background: var(--red-bg);
-  color: var(--red);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 8px 10px;
-  margin: 0 0 8px;
-}
+@media (max-width: 600px) { .acts .foot .btn { width: 100%; } .acts .foot { flex-wrap: wrap; } }
+"""
 
-/* Data Tables */
-.table-wrap {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-table {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: 11.5px;
-  text-align: right;
-}
-td,
-th {
-  padding: 6px 4px;
-  border-bottom: 1px solid var(--rule);
-  white-space: nowrap;
-}
-th {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--dim);
-}
-td:first-child,
-th:first-child {
-  text-align: left;
-  font-weight: 700;
-  padding-left: 0;
-}
-td:last-child,
-th:last-child {
-  padding-right: 0;
-}
-tbody tr:hover td {
-  background: var(--wash);
-}
-td.hot {
-  background: var(--red-bg);
-  color: var(--red);
-  font-weight: 700;
-}
-td.cold {
-  background: var(--green-bg);
-  color: var(--green);
-  font-weight: 700;
-}
-details.sub-drawer summary {
-  justify-content: flex-start;
-  font-size: 11.5px;
-  font-weight: 650;
-  color: var(--ink-2);
-  gap: 5px;
-}
-details.sub-drawer summary::before {
-  content: "+";
-  font-family: var(--mono);
-}
-details.sub-drawer[open] summary::before {
-  content: "-";
-}
+TODAY_TOP = """
+  <p id="notice" class="hub" role="status" style="margin:0"></p>
+  <div class="tape hub" id="tape" aria-label="Harga utama"></div>
+  <section class="card hub" id="actionsCard" hidden></section>
+"""
 
-/* Live Wire Filters & Feed */
-#stories .spread {
-  margin-bottom: 8px;
-}
-#filters {
-  display: flex;
-  gap: 5px;
-  margin: 8px 0 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
-}
-#filters::-webkit-scrollbar {
-  display: none;
-}
-#filters button {
-  font: 650 11.5px var(--sans);
-  padding: 0 12px;
-  min-height: 36px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-}
-.search-wrap {
-  margin-bottom: 8px;
-}
-input[type="search"] {
-  width: 100%;
-  cursor: text;
-  font-weight: 400;
-  font-size: 13.5px;
-}
-input::placeholder {
-  color: var(--dim);
-}
-article {
-  border-bottom: 1px solid var(--rule);
-  padding: 13px 0;
-}
-article:last-child {
-  border-bottom: 0;
-}
-article .spread {
-  margin-bottom: 5px;
-}
-.story-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.headline a,
-.headline span {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: 700 19px/1.22 var(--serif);
-  letter-spacing: -0.015em;
-  padding: 2px 0;
-  color: var(--ink);
-}
-.headline a:hover {
-  color: var(--red);
-}
-.byline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 5px;
-}
-.asset-chip {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 650;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--wash);
-  color: var(--ink-2);
-}
+DRIVERS_CARD = '<section class="card hub" id="drivers"></section>'
 
-/* Rail Items */
-.item {
-  border-bottom: 1px dotted var(--rule);
-  padding: 8px 0;
-}
-.item:last-child {
-  border-bottom: 0;
-}
-.item a {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font-weight: 650;
-  line-height: 1.35;
-  padding: 2px 0;
-}
-.item-title {
-  margin: 3px 0;
-  font-weight: 600;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-/* Charts */
-svg {
-  width: 100%;
-  display: block;
-  margin: 8px 0 4px;
-  color: var(--ink);
-}
-svg text {
-  font-size: 11px;
-  fill: var(--dim);
-}
-.chart {
-  padding: 10px 0 12px;
-  border-bottom: 1px solid var(--rule);
-}
-.chart:last-child {
-  border-bottom: 0;
-}
-#more {
-  width: 100%;
-  margin: 12px 0 4px;
-}
-
-/* Skeleton Loading */
-.skel {
-  height: 14px;
-  border-radius: var(--radius-sm);
-  background: var(--wash);
-  margin: 8px 0;
-  animation: pulse 1.4s ease-in-out infinite;
-}
-.skel.h1 {
-  height: 36px;
-  width: 92%;
-}
-.skel.w60 {
-  width: 60%;
-}
-.skel.w80 {
-  width: 80%;
-}
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
-}
-
-.empty-state {
-  font-size: 12.5px;
-  color: var(--dim);
-  padding: 8px 0;
-  margin: 0;
-}
-[hidden] {
-  display: none !important;
-}
-
-@media (max-width: 1180px) {
-  .left {
-    padding-right: 12px;
-  }
-  .right {
-    padding-left: 12px;
-  }
-  .center {
-    padding: 0 16px;
-  }
-}
-
-@media (max-width: 900px) {
-  .ticker {
-    position: static;
-    font-size: 11.5px;
-  }
-  .tick {
-    min-width: 88px;
-    padding: 6px 8px;
-  }
-  header {
-    padding: 14px 0 12px;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .brand-wrap {
-    text-align: left;
-  }
-  nav {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  .nav-links {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    margin-right: 0;
-    gap: 6px;
-  }
-  nav a {
-    border: 1px solid var(--rule);
-    background: var(--surface);
-    font-size: 12.5px;
-  }
-  .nav-controls {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 6px;
-  }
-  #health {
-    width: 100%;
-    border-radius: var(--radius-sm);
-    padding: 0 8px;
-    font-size: 10.5px;
-  }
-  #sources {
-    right: 0;
-    left: 0;
-    width: 100%;
-  }
-  main {
-    display: flex;
-    flex-direction: column;
-    margin-top: 14px;
-  }
-  .left,
-  .center,
-  .right {
-    display: contents;
-  }
-  .hero {
-    order: -6;
-  }
-  #verdict {
-    order: -5;
-  }
-  #personal {
-    order: -4;
-  }
-  #guard {
-    order: -3;
-  }
-  #stories {
-    order: -2;
-  }
-  #charts {
-    order: -1;
-  }
-  .regimes {
-    grid-template-columns: 1fr;
-  }
-  .metric,
-  table {
-    font-size: 12.5px;
-  }
-  section {
-    margin-bottom: 18px;
-  }
-  #filters button {
-    min-height: 44px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-</style></head><body>
-<div id="ticker" class="ticker" role="region" aria-label="Live market tape"></div>
-<div class="wrapper">
-<header>
-  <div class="brand-wrap">
-    <div class="brand">The Crypto <i>Wire</i></div>
-    <div class="edition-line" id="edition">Macro, on-chain &amp; desk edition</div>
+TODAY_REST = """
+  <section class="card hub" id="portstrip" hidden></section>
+  <section class="card hub" id="flowstrip" hidden></section>
+  <section class="card hub" id="minis"></section>
+  <section class="card hub" id="reads"></section>
+  <div class="grid-2 hub">
+    <section class="card" id="topnews"></section>
+    <div class="stack"><section class="card" id="agenda"></section><section class="card" id="places" style="flex:1"></section></div>
   </div>
-  <nav aria-label="Primary navigation">
-    <div class="nav-links">
-      <a href="/">LP Desk</a>
-      <a href="/lp-pulse">LP Pulse</a>
-      <a href="/dashboard">Dashboard</a>
-    </div>
-    <div class="nav-controls">
-      <button type="button" id="theme" aria-label="Switch color theme">Night</button>
-      <details>
-        <summary id="health"><span class="health-dot"></span><span>Connecting</span></summary>
-        <div id="sources"></div>
-      </details>
-      <button type="button" id="refresh" class="btn-primary">Refresh</button>
-    </div>
-  </nav>
-</header>
-<div id="notice" class="notice-bar" role="status" aria-live="polite" hidden></div>
-<main>
-  <aside class="left" aria-label="Market signals">
-    <section id="verdict" class="panel-priority"></section>
-    <section id="perps"></section>
-    <section id="odds"></section>
-    <section id="hacks"></section>
-    <section id="macro"></section>
-  </aside>
-  <div class="center">
-    <section class="hero" id="brief"></section>
-    <section id="stories">
-      <div class="spread">
-        <h3>Live Wire</h3>
-        <small id="count">Syncing...</small>
-      </div>
-      <div id="filters" role="group" aria-label="Filter headlines by topic">@FILTERS@</div>
-      <div class="search-wrap">
-        <input id="search" type="search" placeholder="Filter by ticker, topic, or outlet" aria-label="Filter headlines">
-      </div>
+"""
+
+ASSET_EXTRA = """
+  <section class="card hub" id="odds"></section>
+"""
+
+MACRO_EXTRA = """
+  <div class="grid-2 even hub">
+    <section class="card" id="stable"></section>
+    <section class="card" id="fngcard"></section>
+  </div>
+  <div class="grid-2 even hub">
+    <section class="card" id="breadth"></section>
+    <section class="card" id="sectors"></section>
+  </div>
+  <div class="grid-2 even hub">
+    <section class="card" id="macrotbl"></section>
+    <section class="card" id="movers"></section>
+  </div>
+"""
+
+LP_CALL = '<section class="card hub exec-card" id="lpcall"></section>'
+
+LP_EXTRA = """
+  <div class="grid-2 even hub">
+    <section class="card" id="hacks"></section>
+    <section class="card" id="fees"></section>
+  </div>
+  <div class="grid-2 even hub">
+    <section class="card" id="yields"></section>
+    <section class="card" id="tvl"></section>
+  </div>
+"""
+
+NEWS_TAB = """
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><div class="card-kicker"><span class="dot dot-red"></span> BERITA</div><div class="card-meta" id="count"></div></div>
+      <div class="filters" id="filters">@FILTERS@</div>
+      <input class="inp" id="search" type="search" placeholder="Cari judul, aset, atau media" aria-label="Cari berita" style="margin-bottom:12px">
       <div id="news"></div>
-      <button type="button" id="more" hidden>Load more headlines</button>
+      <button class="btn" id="more" style="width:100%;justify-content:center;margin-top:10px;" hidden>Tampilkan lagi</button>
     </section>
-    <section id="charts"></section>
+    <div class="stack"><section class="card" id="predictions"></section><section class="card" id="coinnews"></section></div>
   </div>
-  <aside class="right" aria-label="Desk risk and watchlist">
-    <section id="personal" class="panel-priority"></section>
-    <section id="guard" class="panel-priority"></section>
-    <section id="entries"></section>
-    <section id="watch"></section>
-    <section id="events"></section>
-    <section id="predictions"></section>
-  </aside>
-</main>
-</div>
-<script>
+""".replace("@FILTERS@", "".join(f'<button type="button" class="btn" data-filter="{k}">{label}</button>' for k, label in FILTERS))
+
+_NUM = 'type="number" step="any" inputmode="decimal"'
+TOOLS_EXTRA = f"""
+  <div class="grid-2 even hub" style="align-items:start">
+  <div class="stack">
+  <form class="card" id="t-dca"><div class="card-kicker"><span class="dot dot-green"></span> PEMBAGIAN TRANCHE DCA</div>
+    <p class="note">Pecah dana jadi beli sekarang dan limit di dua zona. Pengali ikut aturan v2.</p>
+    <div class="fields">
+      <label>Aset<select name="asset"><option>BTC</option><option>HYPE</option></select></label>
+      <label>Dana tranche (Rp)<input name="fund" min="0" {_NUM}></label>
+      <label>Beli sekarang (%)<input name="now" min="0" max="100" {_NUM}></label>
+      <label>Kurs USD/IDR<input name="fx" min="1" {_NUM}></label>
+      <label>Jumlah dipegang<input name="qty" min="0" {_NUM} placeholder="opsional"></label>
+      <label>Harga rata-rata ($)<input name="avg" min="0" {_NUM} placeholder="opsional"></label>
+    </div><div class="out" aria-live="polite"></div></form>
+  <form class="card" id="t-size"><div class="card-kicker"><span class="dot dot-amber"></span> UKURAN POSISI</div>
+    <p class="note">Tentuin rugi maksimal dulu, baru besar posisinya.</p>
+    <div class="fields">
+      <label>Aset<select name="asset"><option>BTC</option><option>HYPE</option><option>SOL</option><option>NVDA</option></select></label>
+      <label>Modal ($)<input name="cap" min="0" {_NUM} data-def="10000"></label>
+      <label>Risiko per posisi (%)<input name="risk" min="0" max="100" {_NUM} data-def="1"></label>
+      <label>Entry ($)<input name="entry" min="0" {_NUM}></label>
+      <label>Stop ($)<input name="stop" min="0" {_NUM}></label>
+      <label>Target ($)<input name="target" min="0" {_NUM}></label>
+    </div><div class="out" aria-live="polite"></div></form>
+  </div>
+  <div class="stack">
+  <form class="card" id="t-range"><div class="card-kicker"><span class="dot dot-violet"></span> UJI RANGE LP</div>
+    <p class="note">Peluang harga tetap di dalam range, dan rugi kalau tembus.</p>
+    <div class="fields">
+      <label>Aset<select name="asset"><option>SOL</option><option>BTC</option><option>HYPE</option></select></label>
+      <label>Lama posisi (hari)<input name="days" min="0.1" {_NUM} data-def="7"></label>
+      <label>Batas bawah (%)<input name="lo" min="1" max="95" {_NUM} data-def="15"></label>
+      <label>Batas atas (%)<input name="hi" min="1" {_NUM} data-def="15"></label>
+      <label>Fee per hari (%)<input name="fee" min="0" {_NUM} data-def="0.5"></label>
+      <label>Volatilitas setahun (%)<input name="vol" min="1" {_NUM}></label>
+    </div><div class="out" aria-live="polite"></div></form>
+  <section class="card"><div class="card-kicker"><span class="dot dot-blue"></span> BAWA KE AGENT</div>
+    <p class="note">Salin kondisi pasar, tindakan, dan kualitas data dalam satu teks. Tinggal tempel ke Claude atau agent lain.</p>
+    <div class="btns" style="margin-top:14px"><button type="button" data-do="context" class="btn btn-primary">Salin konteks lengkap</button><button type="button" data-do="digest" class="btn">Salin ringkasan pendek</button></div></section>
+  </div>
+  </div>
+"""
+
+SYSTEM_TAB = """
+  <div class="grid-2">
+    <section class="card" id="checks"></section>
+    <div class="stack">
+      <section class="card"><div class="card-head"><div class="card-kicker"><span class="dot dot-blue"></span> APLIKASI LOKAL</div></div><div id="services"></div></section>
+      <section class="card"><div class="card-head"><div class="card-kicker"><span class="dot dot-violet"></span> AGENT AGY OFFICE</div></div><div id="agy"></div></section>
+      <section class="card"><div class="card-head"><div class="card-kicker"><span class="dot dot-brown"></span> KONTROL</div></div>
+        <div class="btns"><button class="btn" onclick="testTelegram()">✈ Test Telegram Digest</button><button class="btn" onclick="openModal('settingsModal')">⚙ Pengaturan</button>
+        <a class="btn" href="/dashboard">Chart Workstation</a><a class="btn" href="/lp-pulse">⚡ LP Pulse</a></div></section>
+    </div>
+  </div>
+  <div class="grid-2 even" style="align-items:start"><section class="card"><div class="card-head"><div class="card-kicker"><span class="dot dot-green"></span> SUMBER TERMINAL</div><div class="card-meta">tes semua: python3 -m cryptomonitor term check</div></div><div id="termsrc"></div></section>
+  <section class="card" id="sources"></section></div>
+"""
+
+OVERLAYS = """
+<dialog id="palette" aria-label="Cari perintah"><input class="inp" id="q" type="search" placeholder="Cari koin, kontrak, berita, kode, atau perintah" aria-label="Perintah"><div id="cmds"></div></dialog>
+<div id="toast" role="status" hidden></div>
+"""
+
+# Dipakai desk dan hub, jadi harus global dan dimuat duluan.
+CHART_JS = r"""
+const CH = {};
+const chOk = Number.isFinite;
+/* pts: [{v, l}]. zones: [{low, high, c}]. lines: [{v, c}]. bare = tanpa angka sumbu (sparkline). */
+function lineChart(id, pts, { h = 150, zones = [], lines = [], fmt = String, bare = false, bands = [], label = '', stroke = 'var(--ink)', dates = true } = {}) {
+  pts = pts.filter((p) => chOk(p.v));
+  if (pts.length < 2) return '<div class="muted" style="font-size:13px;padding:18px 0;">Chart belum tersedia.</div>';
+  zones = zones.filter((z) => z.low > 0 && z.high > 0); lines = lines.filter((l) => l.v > 0);
+  const vals = pts.map((p) => p.v), all = vals.concat(zones.flatMap((z) => [z.low, z.high]), lines.map((l) => l.v));
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo || 1) * .07; lo -= pad; hi += pad;
+  const y = (v) => 100 - (v - lo) / (hi - lo) * 100, x = (i) => i * 1000 / (pts.length - 1), C = { z1: 'var(--green)', z2: 'var(--blue)', rk: 'var(--red)', ma: 'var(--amber)' };
+  CH[id] = { pts, fmt };
+  const path = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(2)).join(' '), last = pts[pts.length - 1];
+  const svg = bands.map((b) => '<rect class="band" x="' + x(Math.max(0, b.from - .5)).toFixed(1) + '" width="' + Math.max(1.5, x(b.to - .5) - x(Math.max(0, b.from - .5))).toFixed(1) + '" y="0" height="100" fill="var(' + b.c + ')"/>').join('') + zones.map((z) => '<rect x="0" width="1000" y="' + y(z.high) + '" height="' + Math.max(1.2, y(z.low) - y(z.high)) + '" fill="' + C[z.c] + '" opacity=".17"/>').join('') +
+    '<polygon points="0,100 ' + path + ' 1000,100" fill="' + stroke + '" opacity=".06"/>' +
+    lines.map((l) => '<line x1="0" x2="1000" y1="' + y(l.v) + '" y2="' + y(l.v) + '" stroke="' + C[l.c] + '" stroke-width="1.3" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>').join('') +
+    '<polyline points="' + path + '" fill="none" stroke="' + stroke + '" stroke-width="' + (bare ? 1.6 : 2) + '" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>';
+  let ys = '';
+  if (!bare) {
+    const put = [], add = (v, cls, t) => { const p = y(v) / 100 * h; if (put.some((q) => Math.abs(q - p) < 14)) return; put.push(p); ys += '<span class="ch-y ' + cls + '" style="top:' + Math.min(h - 7, Math.max(7, p)).toFixed(1) + 'px">' + t + '</span>'; };
+    add(last.v, 'now', chShort(last.v));
+    zones.forEach((z) => add((z.low + z.high) / 2, z.c, z.c === 'z1' ? 'Zona 1' : 'Zona 2'));
+    lines.forEach((l) => add(l.v, l.c, l.c === 'rk' ? 'Risiko' : l.t || '20DMA'));
+    add(Math.max(...vals), '', chShort(Math.max(...vals))); add(Math.min(...vals), '', chShort(Math.min(...vals)));
+  }
+  return '<div class="ch' + (bare ? ' bare' : '') + '" style="height:' + h + 'px"><div class="ch-plot" data-ch="' + esc(id) + '"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="' + esc(label + ': sekarang ' + fmt(last.v) + ', terendah ' + fmt(Math.min(...vals)) + ', tertinggi ' + fmt(Math.max(...vals))) + '">' + svg + '</svg>' +
+    '<i class="ch-dot" style="left:100%;top:' + y(last.v) + '%"></i></div>' + ys + '</div>' + (bare || !dates ? '' : '<div class="ch-x"><span>' + esc(pts[0].l) + '</span><span>' + esc(last.l) + '</span></div>');
+}
+function barChart(id, pts, { h = 150, fmt = String, label = '' } = {}) {
+  pts = pts.filter((p) => chOk(p.v)); if (!pts.length) return '';
+  const hi = Math.max(0, ...pts.map((p) => p.v)), lo = Math.min(0, ...pts.map((p) => p.v)), span = (hi - lo || 1) * 1.08, y = (v) => 4 + (hi - v) / span * 100, w = 1000 / pts.length;
+  CH[id] = { pts, fmt, bars: true };
+  return '<div class="ch" style="height:' + h + 'px"><div class="ch-plot" data-ch="' + esc(id) + '"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="' + esc(label) + '">' +
+    pts.map((p, i) => '<rect x="' + (i * w + w * .12) + '" width="' + w * .76 + '" y="' + Math.min(y(p.v), y(0)) + '" height="' + Math.max(.8, Math.abs(y(p.v) - y(0))) + '" fill="var(--' + (p.v < 0 ? 'red' : 'green') + ')"/>').join('') +
+    '<line x1="0" x2="1000" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--ink-3)" vector-effect="non-scaling-stroke"/></svg></div>' +
+    [hi, 0, lo].filter((v, i) => i === 1 || Math.abs(v) / span * h > 14).map((v) => '<span class="ch-y" style="top:' + Math.min(h - 7, Math.max(7, y(v) / 100 * h)) + 'px">' + (v > 0 ? '+' : '') + Math.round(v) + '</span>').join('') +
+    '</div><div class="ch-x"><span>' + esc(pts[0].l) + '</span><span>' + esc(pts[pts.length - 1].l) + '</span></div>';
+}
+function chShort(v) { const a = Math.abs(v); return a >= 1e12 ? (v / 1e12).toFixed(2) + 'T' : a >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e4 ? (v / 1e3).toFixed(1) + 'K' : a >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toFixed(Number.isInteger(v) ? 0 : a >= 100 ? 1 : 2); }
+function chHover(e) {
+  document.querySelectorAll('.ch-cur,.ch-tip').forEach((n) => n.remove());
+  const box = e.target.closest?.('.ch-plot'), s = box && CH[box.dataset.ch]; if (!s) return;
+  const r = box.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), N = s.pts.length;
+  const i = s.bars ? Math.min(N - 1, Math.floor(f * N)) : Math.round(f * (N - 1)), at = s.bars ? (i + .5) / N : i / (N - 1);
+  const cur = document.createElement('div'), tip = document.createElement('div');
+  cur.className = 'ch-cur'; cur.style.left = at * 100 + '%'; tip.className = 'ch-tip'; tip.textContent = (s.pts[i].l ? s.pts[i].l + '  ' : '') + s.fmt(s.pts[i].v);
+  box.append(cur, tip); tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, at * r.width - tip.offsetWidth / 2)) + 'px';
+}
+document.addEventListener('pointermove', chHover); document.addEventListener('pointerdown', chHover);
+/* Judul berita datang dari luar, jadi link selain http(s) nggak boleh jalan. */
+document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && !['http:', 'https:'].includes(a.protocol)) e.preventDefault(); }, true);
+"""
+
+HUB_JS = r"""
+const Hub = (() => {
 "use strict";
 const $ = (id) => document.getElementById(id);
-const esc = (v) =>
-  String(v ?? "–").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
-const figures = (v) =>
-  esc(v).replace(/[+-]?\d[\d,.]*[%×]?/g, (m) => '<span class="num">' + m + "</span>");
-const n = (v, d = 2, s = "") =>
-  Number.isFinite(v) ? v.toLocaleString("en-US", { maximumFractionDigits: d }) + s : "–";
-const pct = (v, signed = false) =>
-  Number.isFinite(v)
-    ? (signed && v > 0 ? "+" : "") + v.toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%"
-    : "–";
-const money = (v) =>
-  Number.isFinite(v)
-    ? "$" + v.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 })
-    : "–";
+const ok = Number.isFinite;
+const n = (v, d = 2) => (ok(v) ? v.toLocaleString("en-US", { maximumFractionDigits: d }) : "–");
+const usd = (v) => (ok(v) ? (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", Math.abs(v) >= 1 || !v ? { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 } : { maximumSignificantDigits: 3 }) : "–");
+const money = (v) => (ok(v) ? (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }) : "–");
+const pct = (v, d = 1) => (ok(v) ? (v > 0 ? "+" : "") + v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%" : "–");
+const rp = (v) => (ok(v) ? "Rp " + Math.round(v).toLocaleString("id-ID") : "–");
 const sign = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
-const stamp = (t) =>
-  t
-    ? new Date(t * 1000).toLocaleString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "UTC",
-      }) + " UTC"
-    : "–";
-const CAT_LABELS = {
-  ALL: "All",
-  MAKRO: "Macro",
-  CRYPTO: "Crypto",
-  DEFI: "DeFi",
-  REGULASI: "Policy",
-  SECURITY: "Security",
-  IHSG: "IHSG",
-  INSTITUSI: "Institutional",
+const clock = (t) => t ? new Date(t * 1000).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+const day = (t) => new Date(t * 1000).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+const ago = (t) => {
+  if (!t) return "waktu nggak ada";
+  const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60));
+  return m < 1 ? "baru saja" : m < 60 ? m + " menit lalu" : m < 1440 ? Math.floor(m / 60) + " jam lalu" : Math.floor(m / 1440) + " hari lalu";
 };
-const catLabel = (c) => CAT_LABELS[c] || c || "Wire";
-const pill = (text, tone = "neutral") =>
-  '<span class="pill pill-' + tone + '">' + esc(text) + "</span>";
-const statusTone = (v) => {
-  const s = String(v || "").toUpperCase();
-  if (/SAFE|OK|LIVE|BULL|CONNECTED|PASS|GOLDILOCKS/.test(s)) return "up";
-  if (/CRIT|DANGER|STRESS|BEAR|FAIL|INVALID|RED|UNAVAIL/.test(s)) return "down";
-  if (/WARN|WATCH|WAIT|STALE|AMBER|TIGHT/.test(s)) return "warn";
-  return "neutral";
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const metric = (k, v, c = "") =>
-  '<div class="metric"><span>' +
-  esc(k) +
-  '</span><strong class="' +
-  c +
-  '">' +
-  esc(v) +
-  "</strong></div>";
-const emptyMsg = (txt) => '<p class="empty-state">' + esc(txt) + "</p>";
-const small = (v) => "<small>" + esc(v) + "</small>";
-const title = (v, right = "") =>
-  "<h2><span>" + esc(v) + "</span>" + (right || "") + "</h2>";
-const subhead = (v) => '<div class="subhead">' + esc(v) + "</div>";
-const panel = (id, name, body, source, emptyText = "No verified data yet.", rightBadge = "") => {
-  $(id).innerHTML =
-    title(name, rightBadge) +
-    (source ? status(source) : "") +
-    (body || emptyMsg(emptyText));
-};
-const link = (v, label) => {
+const chg = (v) => [pct(v), sign(v)];
+const badge = (t, tone = "neutral") => '<span class="badge b-' + tone + '">' + esc(t) + "</span>";
+const kv = (k, v, c = "") => '<div class="kv"><span>' + esc(k) + '</span><strong class="' + c + '">' + esc(v) + "</strong></div>";
+const none = (t) => '<div class="empty-msg">' + esc(t) + "</div>";
+const head = (t, dot, meta = "") => '<div class="card-head"><div class="card-kicker"><span class="dot dot-' + dot + '"></span> ' + esc(t) + '</div><div class="card-meta">' + meta + "</div></div>";
+const link = (v, label, cls = "more") => {
   try {
     const u = new URL(v);
     if (["http:", "https:"].includes(u.protocol) && !u.username && !u.password)
-      return (
-        '<a target="_blank" rel="noopener noreferrer" href="' +
-        esc(u.href) +
-        '">' +
-        esc(label) +
-        "</a>"
-      );
+      return '<a class="' + cls + '" target="_blank" rel="noopener noreferrer" href="' + esc(u.href) + '">' + esc(label) + "</a>";
   } catch {}
-  return "<span>" + esc(label) + "</span>";
+  return '<span class="t">' + esc(label) + "</span>";
 };
-
-function renderSkeletons() {
-  $("brief").innerHTML =
-    '<div class="spread"><span class="kicker">Morning Edition · Desk Brief</span><small>Syncing</small></div>' +
-    '<div class="skel h1"></div><div class="skel w80"></div><div class="skel w80"></div><div class="skel w60"></div>';
-  $("news").innerHTML =
-    '<div class="skel w60"></div><div class="skel h1"></div><div class="skel w80"></div><div class="skel h1"></div>';
+const table = (cols, rows) => '<div class="tbl-wrap"><table class="ed"><thead><tr>' + cols.map((c, i) => "<th" + (i ? ' class="r"' : "") + ">" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
+  rows.map((r) => "<tr>" + r.map((c, i) => { const a = Array.isArray(c); return '<td class="' + (i ? "r mono " : "") + (a ? c[1] : "") + '">' + (i ? "" : "<strong>") + (c?.html ?? esc(a ? c[0] : c)) + (i ? "" : "</strong>") + "</td>"; }).join("") + "</tr>").join("") + "</tbody></table></div>";
+let toastTimer;
+function toast(t) { $("toast").textContent = t; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => ($("toast").hidden = true), 4000); }
+/* Ganti isi cuma kalau berubah, supaya posisi baca dan <details> yang kebuka nggak hilang. */
+const drawn = {};
+function put(id, html) {
+  if (drawn[id] === html) return;
+  const open = [...$(id).querySelectorAll("details")].map((d) => d.open);
+  $(id).innerHTML = drawn[id] = html;
+  [...$(id).querySelectorAll("details")].forEach((d, i) => { if (open[i]) d.open = true; });
 }
 
-function setNotice(text, isError = false, showRetry = false) {
-  const el = $("notice");
-  if (!text) {
-    el.hidden = true;
-    el.className = "notice-bar";
-    el.innerHTML = "";
-    return;
+let data, filter = "MINE", limit = 15, drawnCharts = "";
+const seen = store.get("wire-seen", null);
+const pts = (rows) => (rows || []).map((r) => ({ v: r.value, l: day(r.ts) }));
+/* Harga harian: kripto dari desk, sisanya dari Yahoo lewat /api/wire. */
+function series(sym) {
+  const a = DATA?.holdings?.[sym];
+  if (a?.chart_90d?.length) return a.chart_90d.map((v, i) => ({ v, l: a.chart_90d_dates?.[i] || "" }));
+  return pts(data?.charts?.[sym]);
+}
+
+const PART = { macro: "kalender Forex Factory", earnings: "earnings", etf: "arus ETF", regime: "pasar kripto", bond_regime: "yield", venue_safety: "tempat simpan dana", airdrop_radar: "airdrop", holdings_deep: "zona DCA", nvda: "NVDA", ihsg: "IHSG", news: "berita per aset", chains: "data chain", pools_rh: "pool RH", pools_elysium: "pool Elysium", pools_solana: "pool Meteora", terminals: "data lokal Mac mini" };
+
+/* ---------- Hari Ini ---------- */
+const SEV = { critical: ["CEK SEKARANG", "red"], warning: ["PERHATIAN", "amber"], info: ["INFO", "blue"] };
+const STANCE = { defensive: "red", cautious: "amber", neutral: "neutral", constructive: "green", risk_on: "green", unknown: "neutral" };
+const GO = { pasar: ["makro", "Lihat makro"], lp: ["lp", "Lihat LP"], tools: ["tools", "Buka Tools"], sistem: ["sistem", "Lihat sistem"] };
+const goTo = (a) => /IHSG/.test(a.title) ? ["ihsg", "Lihat IHSG"] : GO[a.go];
+const multText = (h) => (h.mult == null ? "" : h.invalidated ? "DCA STOP" : "DCA " + n(h.mult) + "×");
+const MEDIA = { zerohedge: "ZeroHedge", rekt: "Rekt", cointelegraph: "Cointelegraph", block: "The Block", decrypt: "Decrypt", defiant: "The Defiant", coindesk: "CoinDesk" };
+const story = (r) => '<div class="story">' + link(r.url, r.title, "") + '<div class="meta"><span>' + esc(ago(r.published_at)) + "</span><span>" + esc(r.sources.map((k) => MEDIA[k] || k).join(", ")) + "</span>" +
+  (r.breaking ? badge("PENTING", "red") : "") + (r.mine || []).map((m) => badge(m, "blue")).join("") + (r.stale ? "<span>data lama</span>" : "") + "</div></div>";
+const mine = () => (data.news || []).filter((r) => r.mine?.length);
+const zonesOf = (h) => h.zones.map((z) => ({ low: z.low, high: z.high, c: "z" + z.n }));
+
+function sinceLast(x) {
+  if (!seen || Date.now() - seen.t < 36e5) return "";
+  const out = [];
+  for (const k of ["BTC", "HYPE", "SOL", "IHSG", "USDIDR"]) {
+    const a = seen.v[k], b = x.tape[k]?.value;
+    if (a && b && Math.abs(b / a - 1) >= 0.005) out.push(({ USDIDR: "USD/IDR" }[k] || k) + " " + pct((b / a - 1) * 100));
   }
-  el.hidden = false;
-  el.className = "notice-bar" + (isError ? " is-error" : "");
-  el.innerHTML =
-    "<span>" +
-    esc(text) +
-    "</span>" +
-    (showRetry ? '<button type="button" id="retryBtn">Retry</button>' : "");
-  if (showRetry) {
-    $("retryBtn").onclick = () => load(true);
-  }
-}
-
-let data,
-  filter = "ALL",
-  limit = 12;
-
-function status(key) {
-  const v = data?.health?.sources?.[key];
-  return v?.status === "live"
-    ? ""
-    : small(
-        (v?.status || "unavailable") +
-          (v?.age_s != null ? " · " + Math.floor(v.age_s / 60) + "m old" : ""),
-      );
-}
-
-function theme(dark) {
-  document.documentElement.classList.toggle("dark", dark);
-  $("theme").textContent = dark ? "Paper" : "Night";
-  localStorage.setItem("wire-theme", dark ? "dark" : "light");
-}
-theme(
-  (localStorage.getItem("wire-theme") ||
-    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark",
-);
-$("theme").onclick = () => theme(!document.documentElement.classList.contains("dark"));
-
-function news() {
-  const term = $("search").value.trim().toLowerCase();
-  const rows = (data?.news || []).filter(
-    (r) =>
-      (filter === "ALL" ||
-        filter === r.category ||
-        (filter === "CRYPTO" &&
-          (r.category === "INSTITUSI" ||
-            r.category === "DEFI" ||
-            r.assets.some((a) => !["IHSG", "^TNX"].includes(a))))) &&
-      [r.title, catLabel(r.category), ...r.assets, ...r.sources]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
-  );
-  $("count").textContent = rows.length + (rows.length === 1 ? " story" : " stories");
-  document
-    .querySelectorAll("[data-filter]")
-    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
-  $("news").innerHTML =
-    rows
-      .slice(0, limit)
-      .map(
-        (r) =>
-          '<article><div class="spread"><div class="story-meta">' +
-          (r.breaking ? pill("Breaking", "down") : "") +
-          small(catLabel(r.category) + (r.stale ? " · Stale" : "")) +
-          "</div><time>" +
-          stamp(r.published_at) +
-          '</time></div><div class="headline">' +
-          link(r.url, r.title) +
-          '</div><div class="byline">' +
-          small(r.sources.join(" + ")) +
-          (r.assets.length
-            ? r.assets.map((a) => '<span class="asset-chip">' + esc(a) + "</span>").join("")
-            : "") +
-          "</div></article>",
-      )
-      .join("") ||
-    emptyMsg(
-      term || filter !== "ALL"
-        ? "No headlines match your active filter."
-        : "No headlines received yet.",
-    );
-  $("more").hidden = rows.length <= limit;
-}
-
-$("filters").onclick = (e) => {
-  const btn = e.target.closest("[data-filter]");
-  if (btn) {
-    filter = btn.dataset.filter;
-    limit = 12;
-    news();
-  }
-};
-$("search").oninput = () => {
-  limit = 12;
-  news();
-};
-$("more").onclick = () => {
-  limit += 12;
-  news();
-};
-
-function historyChart(label, rows, color, key) {
-  const values = rows.map((p) => p.value).filter(Number.isFinite);
-  if (!values.length) {
-    return '<div class="chart">' + subhead(label) + status(key) + emptyMsg("History series unavailable.") + "</div>";
-  }
-  const lo = Math.min(...values),
-    hi = Math.max(...values);
-  const coords = values.map((v, i) => [
-    (i * 520) / Math.max(values.length - 1, 1),
-    hi === lo ? 48 : 84 - (72 * (v - lo)) / (hi - lo),
-  ]);
-  const points = coords.map(([x, y]) => x.toFixed(1) + "," + y.toFixed(1)).join(" ");
-  const [lx, ly] = coords[coords.length - 1];
-  const area = "0,88 " + points + " 520,88";
-  return (
-    '<div class="chart">' +
-    metric(label, money(values.at(-1))) +
-    status(key) +
-    '<svg role="img" aria-label="' +
-    esc(label) +
-    '" viewBox="0 0 520 110"><path d="M0 12H520 M0 50H520 M0 88H520" stroke="var(--rule)" stroke-dasharray="2 4"/>' +
-    '<polygon points="' +
-    area +
-    '" fill="var(--' +
-    color +
-    ')" opacity="0.08"/>' +
-    '<polyline points="' +
-    points +
-    '" fill="none" stroke="var(--' +
-    color +
-    ')" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
-    '<circle cx="' +
-    lx.toFixed(1) +
-    '" cy="' +
-    ly.toFixed(1) +
-    '" r="3.5" fill="var(--' +
-    color +
-    ')" stroke="var(--paper)" stroke-width="1.5"/>' +
-    '<text y="105">' +
-    stamp(rows[0].ts).slice(0, 6) +
-    " · Low " +
-    money(lo) +
-    '</text><text x="520" y="105" text-anchor="end">High ' +
-    money(hi) +
-    " · " +
-    stamp(rows.at(-1).ts).slice(0, 6) +
-    "</text></svg></div>"
-  );
-}
-
-function bars(label, rows, field, key) {
-  const items = rows.filter((r) => Number.isFinite(r[field])).slice(0, 8);
-  const max = Math.max(...items.map((r) => Math.abs(r[field])), 1);
-  const center = field === "change_24h_pct",
-    base = center ? 280 : 155;
-  return (
-    '<div class="chart">' +
-    subhead(label) +
-    status(key) +
-    (items.length
-      ? '<svg role="img" aria-label="' +
-        esc(label) +
-        '" viewBox="0 0 520 ' +
-        items.length * 26 +
-        '">' +
-        (center
-          ? '<line x1="' +
-            base +
-            '" y1="0" x2="' +
-            base +
-            '" y2="' +
-            items.length * 26 +
-            '" stroke="var(--rule)"/>'
-          : "") +
-        items
-          .map((r, i) => {
-            const v = r[field],
-              width = Math.max(2, (Math.abs(v) / max) * (center ? 130 : 250)),
-              y = i * 26;
-            return (
-              '<text x="0" y="' +
-              (y + 16) +
-              '">' +
-              esc(String(center ? r.symbol : r.name).slice(0, 17)) +
-              '</text><rect x="' +
-              (base - (v < 0 ? width : 0)).toFixed(1) +
-              '" y="' +
-              (y + 5) +
-              '" height="13" rx="2" width="' +
-              width.toFixed(1) +
-              '" fill="var(--' +
-              (v < 0 ? "red" : "green") +
-              ')" opacity="0.88"/><text x="518" y="' +
-              (y + 16) +
-              '" text-anchor="end">' +
-              (center ? pct(v, true) : money(v)) +
-              "</text>"
-            );
-          })
-          .join("") +
-        "</svg>"
-      : emptyMsg("Series data unavailable.")) +
-    "</div>"
-  );
+  if (seen.stance && seen.stance !== x.hub.stance.label) out.push("sikap " + seen.stance + " jadi " + x.hub.stance.label);
+  const fresh = mine().filter((r) => r.published_at * 1000 > seen.t).length;
+  if (fresh) out.push(fresh + " berita baru buat lo");
+  return '<p class="note"><b>Sejak ' + esc(ago(seen.t / 1000)) + ":</b> " + esc(out.join(", ") || "nggak ada perubahan berarti") + ".</p>";
 }
 
 function render(x) {
   data = x;
-  const h = x.health,
-    d = x.desk,
-    f = d.farmer,
-    l = d.lp,
-    b = x.brief,
-    flows = x.flows;
+  const h = x.hub, d = x.desk, s = h.stance;
+  $("notice").textContent = x.status === "unavailable" ? "Semua feed gagal ditarik. Cek koneksi, detailnya ada di Sistem."
+    : DESK_ERR ? "Data desk gagal diambil (" + DESK_ERR + "). Dicoba lagi otomatis, harga dan berita tetap jalan."
+    : x.status === "warming_up" && DATA.generated_at ? "Harga dan berita masih ditarik, biasanya kurang dari satu menit."
+    : !h.ready && !DATA.generated_at ? "Data desk masih disiapkan, biasanya kurang dari satu menit. Harga dan berita jalan duluan."
+    : DATA.pending?.length ? "Belum kebaca: " + DATA.pending.map((k) => PART[k] || k).join(", ") + ". Dicoba lagi otomatis, sisanya sudah tampil." : "";
+  put("tape", ["BTC", "HYPE", "SOL", "TNX", "DXY", "USDIDR", "IHSG", "FNG"].map((k) => {
+    const q = x.tape[k], name = { TNX: "Yield US 10Y", DXY: "Dolar (DXY)", USDIDR: "USD/IDR", FNG: "Fear & Greed" }[k] || k, coin = ["BTC", "HYPE", "SOL"].includes(k);
+    const v = !q ? "–" : coin ? usd(q.value) : n(q.value, k === "IHSG" || k === "USDIDR" ? 0 : 2) + (k === "TNX" ? "%" : "");
+    /* Lewat TTL beberapa menit itu wajar. Tandai cuma kalau feed-nya memang macet. */
+    const old = q?.stale && Date.now() / 1000 - (x.health.sources[q.source]?.fetched_at || 0) > 1800;
+    const line = (k === "FNG" ? pts(x.market.fear_greed) : series(k)).slice(-30);
+    return "<div><span>" + esc(name) + "</span><b>" + v + '</b><em class="' + (old ? "warn" : coin || k === "IHSG" ? sign(q?.change_pct) : "") + '">' + (old ? "data lama" : ok(q?.change_pct) ? pct(q.change_pct) : k === "FNG" && q ? (q.value <= 25 ? "Takut" : q.value >= 75 ? "Serakah" : "Sedang") : "&nbsp;") + "</em>" +
+      (line.length > 4 ? lineChart("tp-" + k, line, { h: 30, bare: true, label: name + " 30 hari", stroke: "var(--ink-3)" }) : "") + "</div>";
+  }).join(""));
 
-  $("edition").textContent =
-    "Macro, on-chain & desk edition · " +
-    (x.generated_at ? stamp(x.generated_at) : "Syncing");
+  /* Daftar tindakan mencakup semua alert desk, jadi pita alert lama cuma tampil kalau hub belum siap. */
+  $("actionsCard").hidden = !h.ready; $("alertRibbon").classList.toggle("hubbed", !!h.ready); $("alertRibbon").style.display = h.ready ? "none" : "";
+  put("actionsCard", head("YANG PERLU LO CEK", h.actions.some((a) => a.severity === "critical") ? "red" : "amber", h.actions.length ? h.actions.length + " hal, paling penting duluan" : "") + (h.actions.length ? '<div class="acts">' + h.actions.map((a) => {
+    const [label, tone] = SEV[a.severity] || SEV.info, go = goTo(a);
+    return '<article class="act ' + esc(a.severity) + '"><div>' + badge(label, tone) + "</div><h3>" + esc(a.title) + "</h3><p>" + esc(a.why) + "</p>" + (a.do ? '<p class="do">' + esc(a.do) + "</p>" : "") + (a.note ? "<p>" + esc(a.note) + "</p>" : "") + (go ? '<div class="foot"><a class="btn" href="#' + go[0] + '">' + go[1] + " →</a></div>" : "") + "</article>";
+  }).join("") + "</div>" : h.ready ? none("Nggak ada yang butuh perhatian sekarang.") : lack("Yang perlu dicek")));
+  put("drivers", head("NERACA MAKRO", "blue", badge(s.label.toUpperCase() + " · " + (s.score > 0 ? "+" : "") + s.score, STANCE[s.key])) + '<div class="exec-headline" style="margin-bottom:10px">' + esc(s.headline) + "</div>" + h.drivers.map((r) =>
+    '<div class="driver"><div><b>' + esc(r.name) + "</b><small>" + esc(r.read) + "</small></div><strong>" + esc(r.value) + '</strong><div class="gauge" role="img" aria-label="' +
+    (r.dir == null ? "Belum ada data" : r.dir < 0 ? "Menekan" : r.dir > 0 ? "Mendukung" : "Netral") + '">' + (r.dir ? '<i class="' + (r.dir < 0 ? "neg" : "pos") + '"></i>' : "") + "</div></div>").join("") +
+    '<p class="note">Kiri merah menekan, kanan hijau mendukung. Rangkuman arah, belum di-backtest.</p>' + sinceLast(x));
+  put("minis", head("POSISI LO DAN ZONA DCA", "brown", "hijau = zona 1, biru = zona 2") + (h.holdings.length ? '<div class="minis">' + h.holdings.map((r) => {
+    const c = DATA?.conclusions?.coins?.[r.symbol], line = series(r.symbol), m = multText(r);
+    return '<a class="mini" href="' + (r.symbol === "NVDA" ? "#aset" : "#go/" + esc(r.symbol)) + '"><div class="row top"><span class="hold-sym">' + esc(r.symbol) + "</span>" + (m ? badge(m, r.invalidated ? "red" : "green") : "") + '</div><div class="row"><span class="hold-px">' + usd(r.price) + '</span><span class="mono ' + sign(r.change_24h) + '" style="font-size:13px;font-weight:700">' + pct(r.change_24h) + "</span></div>" +
+      (line.length > 4 ? lineChart("mn-" + r.symbol, line, { h: 92, bare: true, zones: zonesOf(r), fmt: usd, label: r.symbol + " 90 hari" }) : "") +
+      '<div class="where"><b>' + esc(r.where) + "</b>" + (r.zones[0] ? "<br>Zona 1: " + usd(r.zones[0].low) + "–" + usd(r.zones[0].high) : "<br>Zona DCA belum kebaca, dicoba lagi otomatis") + "</div>" + (c?.badge ? "<div>" + badge(c.badge, ["green", "red", "amber", "blue"].includes(c.tone) ? c.tone : "neutral") + "</div>" : "") + "</a>";
+  }).join("") + "</div>" : lack("Posisi", "holdings_deep")));
+  put("reads", head("ANALISA GABUNGAN", "violet", "dari beberapa sinyal sekaligus") + (h.reads.length ? '<div class="reads">' + h.reads.map((r) =>
+    '<article class="read"><h3>' + esc(r.title) + "</h3><p>" + esc(r.text) + '</p><div class="tags">' + r.basis.map((b) => badge(b)).join("") + "</div></article>").join("") + "</div>" : (h.ready ? none("Belum ada kombinasi sinyal yang menonjol.") : lack("Analisa"))));
+  put("topnews", head("BERITA BUAT LO", "red", '<a class="more" href="#berita">Semua berita →</a>') + (mine().slice(0, 5).map(story).join("") || none("Belum ada berita yang nyentuh posisi lo.")));
+  put("agenda", head("AGENDA", "amber", '<button class="btn" type="button" onclick="openModal(\'catModal\')">+ Tambah</button>') + (h.agenda.map((e) => '<div class="story"><span class="t">' + esc(e.title) + '</span><div class="meta"><span>' + esc(e.when) + "</span>" + badge(e.impact.toUpperCase(), e.impact === "High" ? "red" : "amber") + "<span>Perkiraan " + esc(e.forecast || "–") + ", sebelumnya " + esc(e.previous || "–") + "</span></div>" +
+    (e.above ? '<details class="fold"><summary>Skenario</summary><p class="note">Di atas perkiraan: ' + esc(e.above) + '</p><p class="note">Di bawah: ' + esc(e.below) + "</p></details>" : "") + "</div>").join("") +
+    d.catalysts.map((c) => '<div class="story"><span class="t">' + esc(c.title) + '</span><div class="meta"><span>' + esc(c.when) + (c.detail ? ". " + esc(c.detail) : "") + "</span></div></div>").join("") || lack("Agenda", "macro", "Nggak ada event USD penting yang tersisa minggu ini.")));
 
-  const dotCls = h.unavailable > 0 ? "err" : h.stale > 0 ? "warn" : "";
-  $("health").innerHTML =
-    '<span class="health-dot ' +
-    dotCls +
-    '"></span><span>' +
-    h.live +
-    "/" +
-    h.total +
-    " live" +
-    (h.stale ? " · " + h.stale + " stale" : "") +
-    (h.unavailable ? " · " + h.unavailable + " off" : "") +
-    "</span>";
+  put("places", head("TEMPAT SIMPAN DANA", h.venues.some((v) => v.severity === "CRITICAL") ? "red" : !h.venues.length || h.venues.some((v) => v.severity === "WARNING") ? "amber" : "green", '<a class="more" href="#sec-venue-safety">Detail →</a>') + (h.venues.map((v) => '<div class="kv"><span>' + esc(v.name) + (v.headline_only ? "<br><small>dari headline, TVL normal</small>" : "") + "</span>" + badge(v.status, { CRITICAL: "red", WARNING: "amber" }[v.severity] || "green") + "</div>").join("") + (h.usdc ? kv("Peg USDC", "$" + n(h.usdc, 4)) : "") || lack("Data venue", "venue_safety")));
 
-  $("sources").innerHTML =
-    '<div class="sources-head">Feed health (' +
-    h.live +
-    "/" +
-    h.total +
-    " live)</div>" +
-    Object.entries(h.sources)
-      .map(([k, v]) =>
-        metric(
-          k,
-          v.status +
-            (v.error ? " · " + v.error : "") +
-            (v.age_s != null ? " · " + Math.floor(v.age_s / 60) + "m" : ""),
-          v.status === "live" ? "up" : "red",
-        ),
-      )
-      .join("");
+  /* Aset */
+  const cols = ["Perp", "Harga", "24 jam", "OI", "Funding"], ps = x.derivatives.perps;
+  const perp = (r) => [{ html: '<button type="button" class="lnk" data-go="' + esc(r.symbol) + '">' + esc(r.symbol) + "</button>" }, usd(r.mark), [pct(r.change_24h_pct), sign(r.change_24h_pct)], money(r.oi_usd), [pct(r.funding_apr_pct), r.funding_apr_pct > 25 ? "down" : r.funding_apr_pct < 0 ? "up" : ""]];
+  put("perps", head("HYPERLIQUID PERPS", "blue", "funding disetahunkan") + (ps.length ? table(cols, ps.slice(0, 7).map(perp)) + (ps.length > 7 ? '<details class="fold"><summary>' + (ps.length - 7) + " perp lagi</summary>" + table(cols, ps.slice(7).map(perp)) + "</details>" : "") : none("Datanya belum ada.")));
+  put("odds", head("PELUANG POLYMARKET", "violet", "harga sempat disentuh") + ('<div class="reads">' + Object.entries(x.predictions.ladders).filter(([, r]) => r.length).map(([k, all]) => {
+    const px = x.tape[k]?.value ?? x.derivatives.perps.find((r) => r.symbol === k)?.mark, exp = Math.min(...all.map((r) => r.expiry)), rows = all.filter((r) => r.expiry === exp);
+    const pick = (ok(px) ? [...rows].sort((a, b) => Math.abs(a.strike / px - 1) - Math.abs(b.strike / px - 1)).slice(0, 8) : rows.slice(0, 8)).sort((a, b) => b.strike - a.strike);
+    const title = k + " sampai " + esc(day(exp));
+    const body = pick.map((r) => { const v = r.probability_pct; return '<div class="bar-row"><span class="mono">' + usd(r.strike) + '</span><i style="background:var(--' + (ok(px) && r.strike < px ? "red" : "green") + ");width:" + Math.max(1, Math.min(100, v)) + '%"></i><strong class="mono">' + n(v, 0) + "%</strong></div>"; }).join("");
+    return pick.length ? '<div class="read"><h3 style="margin-bottom:4px">' + title + "</h3>" + body + "</div>" : "";
+  }).join("") + "</div>").replace(/^<div class="reads"><\/div>$/, none("Belum ada event harga bulanan.")));
 
-  const refBtn = $("refresh");
-  refBtn.textContent = x.refreshing ? "Syncing..." : "Refresh";
-  refBtn.setAttribute("aria-busy", String(Boolean(x.refreshing)));
+  /* Makro */
+  put("stable", head("SUPLAI STABLECOIN 180 HARI", "green", '<span class="' + sign(x.flows.stable_7d_pct) + '">' + pct(x.flows.stable_7d_pct, 2) + " seminggu</span>") + '<span class="big">' + money(x.flows.stable_180d.at(-1)?.value) + "</span>" + lineChart("stable", pts(x.flows.stable_180d), { fmt: money, label: "Suplai stablecoin 180 hari" }) +
+    (x.flows.stablecoins.length ? table(["Stablecoin", "Suplai", "7 hari", "30 hari"], x.flows.stablecoins.slice(0, 5).map((r) => [r.symbol, money(r.supply), chg(r.change_7d_pct), chg(r.change_30d_pct)])) : "") +
+    (ok(x.flows.stable_30d_pct) ? '<p class="note">Total ' + pct(x.flows.stable_30d_pct, 2) + " dalam 30 hari.</p>" : ""));
+  const br = x.market.breadth, gl = x.market.global, width = !ok(br.up_7d_pct) ? null : br.up_7d_pct >= 60 ? ["MERATA", "green"] : br.up_7d_pct >= 40 ? ["CAMPURAN", "neutral"] : ["SEMPIT", "amber"];
+  put("breadth", head("SEBERAPA MERATA PASARNYA", "blue", width ? badge(...width) : "") + (width ? '<span class="big">' + n(br.up_7d_pct, 0) + '% koin naik</span><p class="note" style="margin-bottom:10px">Dari ' + br.coins + " koin terbesar dalam 7 hari, di luar stablecoin.</p>" : none("Datanya belum ada.")) +
+    (ok(br.up_24h_pct) ? kv("Naik dalam 24 jam", n(br.up_24h_pct, 0) + "%") : "") + (ok(gl.market_cap) ? kv("Total nilai pasar", money(gl.market_cap) + " (" + pct(gl.market_cap_change_24h_pct) + " sehari)") : "") + (ok(gl.btc_dominance_pct) ? kv("Porsi BTC", n(gl.btc_dominance_pct, 1) + "%") : "") +
+    (ok(x.flows.dex_7d) ? kv("Volume DEX 7 hari", money(x.flows.dex_7d) + " (" + pct(x.flows.dex_7d_pct) + ")", sign(x.flows.dex_7d_pct)) : "") + (ok(x.flows.fees_7d) ? kv("Fee semua protokol 7 hari", money(x.flows.fees_7d) + " (" + pct(x.flows.fees_7d_pct) + ")", sign(x.flows.fees_7d_pct)) : "") +
+    '<p class="note">Persen di dalam kurung dibanding minggu sebelumnya, kecuali nilai pasar. Cuma bacaan, nggak masuk skor makro.</p>');
+  const sec = x.market.sectors, secRow = (r) => [r.name, money(r.market_cap), chg(r.change_24h_pct)];
+  put("sectors", head("SEKTOR YANG LAGI JALAN", "violet", "24 jam, di atas $1 miliar") + (sec.length ? table(["Terkuat", "Nilai", "24 jam"], sec.slice(0, 5).map(secRow)) + (sec.length > 5 ? table(["Terlemah", "Nilai", "24 jam"], sec.slice(5).slice(-5).reverse().map(secRow)) : "") + '<p class="note">Naik sehari belum tentu narasi. Lihat apakah besok masih di atas.</p>' : none("Datanya belum ada.")));
+  const fg = x.tape.FNG?.value;
+  put("fngcard", head("FEAR & GREED 90 HARI", "red", ok(fg) ? badge(fg <= 25 ? "TAKUT" : fg >= 75 ? "SERAKAH" : "SEDANG", fg <= 25 ? "red" : fg >= 75 ? "amber" : "neutral") : "") + '<span class="big">' + n(fg, 0) + "</span>" + lineChart("fng", pts(x.market.fear_greed), { fmt: (v) => n(v, 0), label: "Fear and Greed 90 hari" }));
+  const mac = { TNX: "Yield US 10Y", TYX: "Yield US 30Y", DXY: "Dolar (DXY)", VIX: "VIX", GOLD: "Emas", OIL: "Minyak WTI" }, dv = x.derivatives.dvol;
+  put("macrotbl", head("MAKRO DAN VOLATILITAS", "amber", '<button type="button" class="lnk" data-go="FED">FED</button> <button type="button" class="lnk" data-go="YLD">YLD</button> <button type="button" class="lnk" data-go="CORR">CORR</button> <button type="button" class="lnk" data-go="FLOW">FLOW</button>') + table(["Indikator", "Nilai", "Perubahan"], Object.entries(mac).filter(([k]) => x.macro[k]).map(([k, name]) => [name + (x.macro[k].stale ? " (data lama)" : ""), n(x.macro[k].value) + (k === "TNX" || k === "TYX" ? "%" : ""), pct(x.macro[k].change_pct)])
+    .concat(["BTC", "ETH"].filter((k) => dv[k]).map((k) => ["Volatilitas opsi " + k, n(dv[k].value, 1), ok(dv[k].delta_7d) ? (dv[k].delta_7d > 0 ? "+" : "") + n(dv[k].delta_7d, 1) + " seminggu" : "–"]))));
+  put("movers", head("GERAK TERBESAR 24 JAM", "violet", "100 koin teratas") + (x.market.movers.length ? table(["Koin", "Harga", "24 jam", "7 hari"], x.market.movers.slice(0, 8).map((r) => [r.symbol, usd(r.price), chg(r.change_24h_pct), chg(r.change_7d_pct)])) : none("Datanya belum ada.")) +
+    (x.market.rebound.length ? '<details class="fold"><summary>Turun jauh tapi mulai naik (' + x.market.rebound.length + ")</summary>" + table(["Koin", "Dari puncak", "7 hari", "30 hari"], x.market.rebound.map((r) => [r.symbol, pct(r.from_ath_pct, 0), chg(r.change_7d_pct), chg(r.change_30d_pct)])) + '<p class="note">Minimal 70% di bawah puncak. Bahan riset, bukan sinyal beli.</p></details>' : ""));
 
-  if (x.status === "warming_up") {
-    setNotice("Syncing live market, on-chain, and desk feeds...", false, false);
-  } else if (x.status === "unavailable") {
-    setNotice("Feeds unavailable. Check feed health for per-source errors.", true, true);
-  } else {
-    setNotice("");
+  /* LP */
+  const lp = h.lp;
+  put("lpcall", head("KEPUTUSAN RANGE LP", "green", lp.range ? badge(lp.range.toUpperCase(), lp.macro?.startsWith("WIDEN") ? "amber" : "green") : "") + (!lp.range ? lack("Keputusan range", "bond_regime") : "") + '<div class="exec-headline">' + esc(!lp.range ? "" : lp.conflict ? "Pakai " + lp.range.toLowerCase() + ". Volatilitas SOL lagi tenang, tapi bond regime stres, jadi yang dipakai yang lebih aman." : "Pakai " + lp.range.toLowerCase() + ", ikut bond regime: " + (d.bond.regime || "–") + ".") + '</div><a class="btn" href="#tools">Uji range di Tools →</a>');
+  put("hacks", head("INSIDEN KEAMANAN", "red", x.flows.hacks_30d.count + " kejadian, " + money(x.flows.hacks_30d.usd) + " dalam 30 hari") + (x.flows.hacks.length ? table(["Terbesar 120 hari", "Rugi", "Tanggal"], [...x.flows.hacks].sort((a, b) => (b.amount_usd || 0) - (a.amount_usd || 0)).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.technique ? "<br><small>" + esc(r.technique) + "</small>" : "") }, [money(r.amount_usd), "down"], day(r.ts)])) : none("Datanya belum ada.")));
+  put("fees", head("FEE TERBESAR 7 HARI", "green", "dibanding minggu lalu") + (x.flows.fees.length ? table(["Protokol", "Fee 7 hari", "Berubah"], x.flows.fees.slice(0, 8).map((r) => [{ html: esc(r.name) + (ok(r.fees_30d) ? "<br><small>" + money((r.fees_30d * 365) / 30) + " setahun</small>" : "") }, money(r.fees_7d), chg(r.change_7d_pct)])) + '<p class="note">Setahun = fee 30 hari terakhir kalau jalannya tetap begini.</p>' : none("Datanya belum ada.")));
+  const TIER = { besar: "Protokol besar", menengah: "Menengah", tinggi: "Risiko tinggi" }, safe = x.macro.TNX?.value;
+  put("yields", head("BUNGA STABLECOIN", "green", "dana minimal $50 juta") + (x.flows.yields.length ? Object.entries(TIER).map(([k, name]) => { const rows = x.flows.yields.filter((r) => r.tier === k); return rows.length ? table([name, "Kini", "30 hari"], rows.slice(0, k === "besar" ? 6 : 3).map((r) => [{ html: link(r.url, r.project.replace(/-/g, " ") + " " + r.symbol, "tlink") + "<br><small>" + esc(r.chain) + " · " + money(r.tvl) + "</small>" }, [pct(r.apy).replace("+", ""), ok(safe) && r.apy < safe ? "warn" : ""], pct(r.apy_30d).replace("+", "")])) : ""; }).join("") +
+    '<p class="note">' + (ok(safe) && x.flows.yields.some((r) => r.apy < safe) ? "Kuning = di bawah yield US 10Y (" + n(safe) + "%), jadi risikonya nggak dibayar. " : "") + "Kolom 30 hari itu rata-ratanya. Kalau bunga kini jauh di atasnya, biasanya sebentar. Ini daftar dari DefiLlama, bukan jaminan aman.</p>" : none("Datanya belum ada.")));
+  put("tvl", head("DANA PROTOKOL NAIK 7 HARI", "blue", "dana minimal $75 juta") + (x.flows.tvl_movers.length ? table(["Protokol", "Dana", "7 hari"], x.flows.tvl_movers.filter((r) => r.change_7d_pct > 0).slice(0, 8).map((r) => [{ html: esc(r.name) + (r.listed_at && Date.now() / 1000 - r.listed_at < 180 * 86400 ? " " + badge("BARU", "blue") : "") + "<br><small>" + esc([r.category, r.chain].filter(Boolean).join(" · ")) + "</small>" }, money(r.tvl), chg(r.change_7d_pct)])) + '<p class="note">Dana bisa naik karena harga koinnya, bukan cuma setoran baru. Baru = tercatat kurang dari 180 hari.</p>' : none("Datanya belum ada.")));
+
+  /* Berita & sistem */
+  put("predictions", head("PALING RAMAI DI POLYMARKET", "violet", "volume 24 jam") + (x.predictions.events.slice(0, 8).map((e) => '<div class="story">' + link(e.url, e.title, "") + '<div class="meta"><span>' + money(e.volume_24h) + "</span></div></div>").join("") || none("Datanya belum ada.")));
+  const cn = [...["BTC", "HYPE", "SOL"].map((k) => [k, DATA?.holdings?.[k]?.news]), ["NVDA", DATA?.nvda?.news]].filter(([, v]) => v?.items?.length);
+  put("coinnews", head("SENTIMEN PER ASET", "green") + (cn.map(([k, v]) => '<div class="kv"><span><b style="color:var(--ink)">' + k + "</b> · " + v.items.length + " judul</span>" + badge(v.sentiment_label || "NEUTRAL", ["green", "red", "amber", "blue"].includes(v.sentiment_tone) ? v.sentiment_tone : "neutral") + "</div>").join("") || lack("Sentimen per aset", "news")));
+  const ST = { ok: ["AMAN", "green"], warn: ["CEK", "amber"], fail: ["GAGAL", "red"], off: ["MATI", "neutral"] };
+  put("checks", head("KUALITAS DATA", "green", x.health.live + "/" + x.health.total + " feed live") + h.checks.map((c) => { const [t, tone] = ST[c.status] || [c.status, "neutral"]; return '<div class="chk"><div>' + badge(t, tone) + "</div><div><b>" + esc(c.name) + "</b><br><small>" + esc(c.detail) + (c.fix ? "<br>" + esc(c.fix) : "") + "</small></div></div>"; }).join(""));
+  put("sources", '<details class="fold"><summary>Rincian ' + x.health.total + " feed</summary>" + table(["Feed", "Status", "Umur"], Object.entries(x.health.sources).map(([k, v]) => [k, [v.status === "live" ? "live" : (v.status === "stale" ? "lama" : "mati") + (v.error ? " (" + v.error + ")" : ""), v.status === "live" ? "up" : "warn"], v.age_s == null ? "–" : Math.floor(v.age_s / 60) + " menit"])) + "</details>");
+  news(); calc(); Term.hubChanged();
+  /* Kartu desk ikut harga live dan riwayat harian, supaya nggak ada dua angka beda di satu halaman. */
+  const key = JSON.stringify([["NVDA", "IHSG"].map((k) => x.charts?.[k]?.at(-1)?.ts), ["BTC", "HYPE", "SOL"].map((k) => x.tape[k]?.value)]);
+  if (key !== drawnCharts) { drawnCharts = key; renderHoldings(); renderNvdaAndStocks(); renderIhsg(); }
+  if (h.ready && !render.saved && (!seen || Date.now() - seen.t >= 36e5)) {
+    render.saved = true;
+    store.set("wire-seen", { t: Date.now(), stance: s.label, v: Object.fromEntries(Object.entries(x.tape).map(([k, q]) => [k, q?.value])) });
   }
-
-  $("ticker").innerHTML = Object.entries(x.tape)
-    .map(([k, q]) => {
-      const label =
-        {
-          TNX: "US 10Y",
-          USDIDR: "USD/IDR",
-          FNG: "F&G",
-          STABLE_7D: "Stable 7d",
-          HL_BTC_FUNDING: "HL BTC APR",
-        }[k] || k;
-      const isPct = k.includes("_") || k === "TNX";
-      const valText =
-        k === "STABLE_7D" || k === "HL_BTC_FUNDING"
-          ? pct(q?.value, true)
-          : n(q?.value, 2, isPct ? "%" : "");
-      return (
-        '<div class="tick"><b>' +
-        esc(label) +
-        '</b><span class="' +
-        sign(q?.change_pct ?? (k.includes("_") ? q?.value : 0)) +
-        '">' +
-        valText +
-        (q?.stale ? " *" : "") +
-        "</span></div>"
-      );
-    })
-    .join("");
-
-  const dca = Object.entries(d.dca)
-    .map(([s, r]) =>
-      metric(
-        s + " DCA v2",
-        n(r.multiplier, 2, "×") + (r.invalidated ? " · INVALID" : ""),
-        r.invalidated ? "red" : "",
-      ),
-    )
-    .join("");
-  panel(
-    "verdict",
-    "Morning Verdict",
-    dca +
-      metric("Bond regime", d.bond.regime || "Pending") +
-      metric("SOL LP mode", l.mode || "Pending") +
-      metric("Venue safety", d.venue_status || "Pending", statusTone(d.venue_status) === "down" ? "red" : statusTone(d.venue_status) === "up" ? "up" : "") +
-      small("Desk synced · " + stamp(d.as_of)),
-    null,
-    "Desk snapshot pending.",
-    d.venue_status ? pill(d.venue_status, statusTone(d.venue_status)) : "",
-  );
-
-  $("brief").innerHTML =
-    '<div class="spread"><span class="kicker">Morning Edition · Desk Brief</span>' +
-    small(stamp(x.generated_at)) +
-    "</div><h1>" +
-    figures(b.headline) +
-    "</h1><ol>" +
-    b.bullets.map((t) => "<li><span>" + figures(t) + "</span></li>").join("") +
-    '</ol><div class="regimes">' +
-    Object.entries(b.regime)
-      .map(
-        ([k, v]) =>
-          '<div><b class="' +
-          (k === "bull" ? "up" : k === "bear" ? "red" : "") +
-          '">' +
-          esc(k) +
-          "</b>" +
-          figures(v || "No confirmation") +
-          "</div>",
-      )
-      .join("") +
-    "</div>" +
-    (b.synthesis
-      ? '<div class="synth-note">' + small("Local note") + " " + esc(b.synthesis) + "</div>"
-      : "");
-
-  const expanded = $("perps").querySelector("details")?.open;
-  const perps = x.derivatives.perps;
-  panel(
-    "perps",
-    "Hyperliquid Perps · OI & Funding",
-    perps.length
-      ? '<div class="table-wrap"><table><thead><tr><th>Perp</th><th>Mark</th><th>24h</th><th>OI</th><th>APR</th></tr></thead><tbody>' +
-          perps
-            .map(
-              (r) =>
-                "<tr><td>" +
-                esc(r.symbol) +
-                "</td><td>" +
-                n(r.mark, r.mark < 1 ? 5 : 2) +
-                '</td><td class="' +
-                sign(r.change_24h_pct) +
-                '">' +
-                pct(r.change_24h_pct, true) +
-                "</td><td>" +
-                money(r.oi_usd) +
-                '</td><td class="' +
-                (r.funding_apr_pct > 20 ? "hot" : r.funding_apr_pct < 0 ? "cold" : "") +
-                '">' +
-                pct(r.funding_apr_pct, true) +
-                "</td></tr>",
-            )
-            .join("") +
-          '</tbody></table></div><details class="sub-drawer"><summary>24h volume &amp; premium</summary>' +
-          perps
-            .map((r) => metric(r.symbol, money(r.volume_24h_usd) + " / " + pct(r.premium_pct, true)))
-            .join("") +
-          "</details>"
-      : "",
-    "hl_perps",
-    "Hyperliquid perp metrics unavailable.",
-  );
-  if (expanded && $("perps").querySelector("details"))
-    $("perps").querySelector("details").open = true;
-
-  const odds = Object.entries(x.predictions.ladders)
-    .map(
-      ([k, rows]) =>
-        subhead(k + " monthly strikes") +
-        (rows.length
-          ? rows
-              .map(
-                (r) =>
-                  '<div class="item">' +
-                  small(stamp(r.expiry)) +
-                  '<div class="item-title">' +
-                  esc(r.event) +
-                  "</div>" +
-                  metric(r.direction + " $" + n(r.strike), pct(r.probability_pct)) +
-                  "</div>",
-              )
-              .join("")
-          : emptyMsg("No active monthly strikes.")),
-    )
-    .join("");
-  panel("odds", "Polymarket Odds", odds, "poly_crypto", "Prediction ladders unavailable.");
-
-  panel(
-    "hacks",
-    "Security Log · 120d",
-    flows.hacks
-      .slice(0, 8)
-      .map((r) => metric(r.name, money(r.amount_usd), "red") + small(stamp(r.ts)))
-      .join(""),
-    "llama_hacks",
-    "No protocol exploits logged in the last 120 days.",
-  );
-
-  panel(
-    "macro",
-    "Macro & Volatility",
-    Object.entries(x.macro)
-      .map(([k, r]) =>
-        metric(
-          k + (r.stale ? " *" : ""),
-          n(r.value) + " (" + pct(r.change_pct, true) + ")",
-          sign(r.change_pct),
-        ),
-      )
-      .join("") +
-      Object.entries(x.derivatives.dvol)
-        .map(
-          ([s, r]) =>
-            subhead(s + " DVOL") +
-            status("dvol_" + s.toLowerCase()) +
-            metric("Index", n(r?.value)) +
-            metric("24h / 7d delta", n(r?.delta_24h) + " / " + n(r?.delta_7d)),
-        )
-        .join("") +
-      small("* stale quote"),
-    null,
-    "Macro quotes unavailable.",
-  );
-
-  const attention = f.requires_attention || l.requires_attention;
-  panel(
-    "personal",
-    "LP & 1-Bin Farmer",
-    (attention
-      ? '<div class="alert">Action needed · ' +
-        [f.requires_attention ? "Farmer alerts" : "", l.requires_attention ? "LP tx failures" : ""]
-          .filter(Boolean)
-          .join(" + ") +
-        "</div>"
-      : "") +
-      metric("LP Terminal", l.available ? "Connected" : "Offline", l.available ? "up" : "") +
-      metric("Running / failed 24h", n(l.active, 0) + " / " + n(l.failures, 0), l.failures > 0 ? "red" : "") +
-      metric("Net alpha", money(l.alpha), sign(l.alpha)) +
-      subhead("Pulse · active LPs") +
-      (Object.entries(l.pulse)
-        .map(([k, v]) => metric(k, n(v, 0)))
-        .join("") || emptyMsg("Pulse cache pending.")) +
-      subhead("1-Bin Farmer") +
-      (f.available
-        ? metric("Active / tasks", n(f.active, 0) + " / " + n(f.tasks, 0)) +
-          metric("Alerts / tape", n(f.attention_count, 0) + " / " + n(f.tape_count, 0), f.attention_count > 0 ? "red" : "") +
-          small("Journal · " + stamp(f.journal_at))
-        : emptyMsg("Local farmer journal unavailable.")),
-    null,
-    "Terminal telemetry unavailable.",
-    pill(attention ? "Check" : l.available ? "Live" : "Standby", attention ? "down" : l.available ? "up" : "neutral"),
-  );
-
-  panel(
-    "guard",
-    "Venue Safety Guard",
-    (!d.usdc ? small("USDC peg missing · verify independently") : "") +
-      metric("USDC peg", n(d.usdc, 5)) +
-      Object.values(d.venue)
-        .map(
-          (r) =>
-            metric(r.name, r.status || "Unknown", r.requires_attention ? "red" : "") +
-            small("TVL " + money(r.tvl)),
-        )
-        .join(""),
-    null,
-    "Venue safety checks pending.",
-    d.venue_status ? pill(d.venue_status, statusTone(d.venue_status)) : "",
-  );
-
-  panel(
-    "entries",
-    "DCA v2 & Reversal Zones",
-    Object.entries(d.dca)
-      .map(([s, r]) => {
-        const z = d.reversal[s];
-        return (
-          subhead(s + " · " + n(r.multiplier, 2, "×")) +
-          small(r.label || "Standard") +
-          (r.zones || [])
-            .map((a, i) => metric("DCA Zone " + (i + 1), n(a.low) + " – " + n(a.high)))
-            .join("") +
-          metric("Reversal state", z.status || "–") +
-          metric("Entry band", n(z.entry_low) + " – " + n(z.entry_high))
-        );
-      })
-      .join(""),
-    null,
-    "DCA zone data pending.",
-  );
-
-  panel(
-    "watch",
-    "IHSG Watch",
-    metric("Re-entry score", n(d.ihsg.IHSG.score, 0) + "/5") +
-      small(d.ihsg.IHSG.status || "Pending") +
-      Object.values(d.ihsg)
-        .map((r) =>
-          metric(
-            r.symbol + (r.stale ? " *" : ""),
-            n(r.price) + " (" + pct(r.change_pct, true) + ")",
-            sign(r.change_pct),
-          ),
-        )
-        .join(""),
-    null,
-    "IHSG desk data unavailable.",
-  );
-
-  panel(
-    "events",
-    "Upcoming Catalysts",
-    d.catalysts
-      .map(
-        (r) =>
-          '<div class="item">' +
-          small(r.when) +
-          '<div class="item-title">' +
-          esc(r.title) +
-          "</div>" +
-          small(r.impact) +
-          "</div>",
-      )
-      .join(""),
-    null,
-    "No upcoming desk catalysts logged.",
-  );
-
-  panel(
-    "predictions",
-    "Top Prediction Markets",
-    x.predictions.events
-      .map(
-        (r) =>
-          '<div class="item">' +
-          link(r.url, r.title) +
-          small("24h vol · " + money(r.volume_24h)) +
-          "</div>",
-      )
-      .join(""),
-    "poly_crypto",
-    "No active prediction markets available.",
-  );
-
-  panel(
-    "charts",
-    "Price & Liquidity",
-    historyChart("Bitcoin · 90d", x.market.btc_90d, "red", "cg_btc90") +
-      historyChart("Stablecoin supply · 180d", flows.stable_180d, "green", "llama_stable_chart") +
-      bars("Protocol fees · 24h", flows.fees, "fees_24h", "llama_fees") +
-      bars("Top movers · 24h", x.market.movers, "change_24h_pct", "cg_markets"),
-    null,
-    "Chart feeds unavailable.",
-  );
-
-  news();
 }
 
-let timer,
-  seq = 0;
-async function load(force = false) {
-  const ticket = ++seq;
-  clearTimeout(timer);
-  let delay = 15000;
-  if (!data) renderSkeletons();
-  if (force) {
-    $("refresh").textContent = "Syncing...";
-    $("refresh").setAttribute("aria-busy", "true");
+/* ---------- Berita ---------- */
+function news() {
+  const term = $("search").value.trim().toLowerCase();
+  const rows = (data?.news || []).filter((r) =>
+    (filter === "ALL" || (filter === "MINE" && r.mine?.length) || filter === r.category ||
+      (filter === "CRYPTO" && (["INSTITUSI", "DEFI"].includes(r.category) || r.assets.some((a) => !["IHSG", "^TNX"].includes(a))))) &&
+    [r.title, ...r.assets, ...r.sources, ...(r.mine || [])].join(" ").toLowerCase().includes(term));
+  $("count").textContent = rows.length + " judul";
+  document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filter === filter));
+  put("news", rows.slice(0, limit).map(story).join("") || none("Nggak ada judul yang cocok."));
+  $("more").hidden = rows.length <= limit;
+}
+$("filters").onclick = (e) => { if (e.target.dataset.filter) { filter = e.target.dataset.filter; limit = 15; news(); } };
+$("search").oninput = () => { limit = 15; news(); };
+$("more").onclick = () => { limit += 15; news(); };
+
+/* ---------- Tools ---------- */
+const FORMS = ["t-dca", "t-range", "t-size"];
+const saved = store.get("wire-tools", {});
+for (const id of FORMS) for (const el of $(id).elements) {
+  if (!el.name) continue;
+  const v = saved[id + "." + el.name];
+  if (v != null && v !== "") el.value = v;
+  if (el.dataset.def) el.placeholder = el.dataset.def;
+}
+/* Kolom kosong berarti pakai angka live yang kelihatan sebagai placeholder. */
+const live = (f, name, v) => { const el = f.elements[name]; el.dataset.def = ok(v) ? v : ""; el.placeholder = ok(v) ? String(+v.toPrecision(7)) : "isi manual"; };
+const val = (f, name) => { const el = f.elements[name], v = el.value !== "" ? el.value : el.dataset.def; return v == null || v === "" ? NaN : Number(v); };
+const out = (f, html) => { const o = f.querySelector(".out"); if (o.innerHTML !== html) o.innerHTML = html; };
+const held = (sym) => data?.hub.holdings.find((h) => h.symbol === sym);
+const sub = (t) => '<span class="muted">' + t + "</span>";
+
+/* Peluang gerak Brown tanpa arah tetap di antara dua batas selama t (deret eigen). */
+function stay(lo, hi, sigma, days) {
+  const a = -Math.log(1 - lo), L = a + Math.log(1 + hi), v = sigma * sigma * (days / 365);
+  let p = 0;
+  for (let k = 1; k < 400; k += 2) p += (4 / (k * Math.PI)) * Math.sin((k * Math.PI * a) / L) * Math.exp((-k * k * Math.PI * Math.PI * v) / (2 * L * L));
+  return Math.min(1, Math.max(0, p));
+}
+/* Nilai posisi CLMM saat harga di batas, relatif ke setoran awal dan ke sekadar pegang aset. */
+function edge(lo, hi, at) {
+  const sa = Math.sqrt(1 - lo), sb = Math.sqrt(1 + hi), x0 = 1 - 1 / sb, y0 = 1 - sa, p = at === "lo" ? 1 - lo : 1 + hi;
+  const value = at === "lo" ? p * (1 / sa - 1 / sb) : sb - sa;
+  return { pnl: value / (x0 + y0) - 1, il: value / (x0 * p + y0) - 1 };
+}
+function calcDca() {
+  const f = $("t-dca"), sym = f.elements.asset.value, h = held(sym);
+  if (!h) return out(f, none("Menunggu data desk."));
+  const mult = h.invalidated ? 0 : h.mult, base = data.hub.base_idr?.[sym];
+  live(f, "fund", ok(base) && ok(mult) ? base * mult : NaN); live(f, "now", ok(h.market_pct) ? h.market_pct : 50); live(f, "fx", data.tape.USDIDR?.value);
+  const mine = Term.own(sym); if (mine?.avg) { live(f, "qty", mine.qty); live(f, "avg", mine.avg); }
+  const fund = val(f, "fund"), fx = val(f, "fx"), now = Math.min(100, Math.max(0, val(f, "now")));
+  if (mult === 0 && f.elements.fund.value === "") return out(f, '<span class="big down">Tranche 0</span>' + sub("Aturan v2 lagi nggak kasih jatah beli buat " + sym + "."));
+  if (!(fund > 0) || !(fx > 0)) return out(f, none("Isi dana dan kurs dulu."));
+  const orders = [["Sekarang", h.price, h.zones.length ? now : 100]], rest = (100 - now) / Math.max(1, h.zones.length);
+  h.zones.forEach((z) => orders.push(["Limit Zona " + z.n, Math.min(h.price, (z.low + z.high) / 2), rest]));
+  const rows = orders.filter((o) => o[2] > 0).map(([name, px, share]) => ({ name, px, idr: (fund * share) / 100, qty: (fund * share) / 100 / fx / px }));
+  const q = rows.reduce((a, r) => a + r.qty, 0), cost = fund / fx, avg = cost / q;
+  let more = "";
+  const oq = val(f, "qty"), oa = val(f, "avg");
+  if (oq > 0 && oa > 0) { const na = (oq * oa + cost) / (oq + q); more = "<p>Rata-rata lo dari " + usd(oa) + " jadi <b>" + usd(na) + "</b>" + (na > h.price ? ", butuh naik " + n((na / h.price - 1) * 100, 1) + "% buat balik modal." : ", sudah di bawah harga sekarang.") + "</p>"; }
+  out(f, '<span class="big">' + n(q, 5) + " " + sym + "</span>" + sub("Rata-rata " + usd(avg) + " kalau semua order kena" + (ok(mult) ? ". Pengali v2: " + n(mult) + "×" : "")) + table(["Order", "Harga", "Dana"], rows.map((r) => [r.name, usd(r.px), rp(r.idr)])) + more);
+}
+function calcRange() {
+  const f = $("t-range"), h = held(f.elements.asset.value);
+  live(f, "vol", h?.vol_20d);
+  const lo = val(f, "lo") / 100, hi = val(f, "hi") / 100, days = val(f, "days"), vol = val(f, "vol") / 100, fee = val(f, "fee") / 100;
+  if (!(lo > 0 && lo < 1 && hi > 0 && days > 0 && vol > 0 && fee >= 0)) return out(f, none("Lengkapi isian. Batas bawah harus di bawah 100%."));
+  const p = stay(lo, hi, vol, days), a = edge(lo, hi, "lo"), b = edge(lo, hi, "hi");
+  let x = 0.005, y = 0.97; for (let i = 0; i < 40; i++) { const m = (x + y) / 2; stay(m, 1 / (1 - m) - 1, vol, days) >= 0.7 ? (y = m) : (x = m); }
+  const w = (x + y) / 2, cover = fee > 0 ? -a.pnl / fee : Infinity;
+  out(f, '<span class="big ' + (p >= 0.7 ? "up" : p >= 0.4 ? "warn" : "down") + '">' + n(p * 100, 0) + "% bertahan</span>" + sub("peluang harga nggak keluar range selama " + n(days, 1) + " hari") +
+    table(["Kalau tembus", "Nilai", "vs pegang aset"], [["Batas bawah", [pct(a.pnl * 100), sign(a.pnl)], [pct(a.il * 100), sign(a.il)]], ["Batas atas", [pct(b.pnl * 100), sign(b.pnl)], [pct(b.il * 100), sign(b.il)]]]) +
+    "<p>Fee nutup rugi batas bawah setelah <b>" + (ok(cover) ? n(cover, 0) + " hari" : "–") + "</b>" + (cover > days ? ", lebih lama dari rencana posisi." : ".") + " Buat peluang bertahan 70%, range-nya sekitar <b>-" + n(w * 100, 0) + "% sampai +" + n((1 / (1 - w) - 1) * 100, 0) + "%</b>.</p>" +
+    (data.hub.lp.macro?.startsWith("WIDEN") ? '<p class="warn"><b>Bond regime lagi stres, pilih yang lebih lebar.</b></p>' : "") + '<p class="muted">Anggapan: harga bergerak acak tanpa arah dengan volatilitas tetap. Pergerakan ekstrem lebih sering terjadi di pasar asli.</p>');
+}
+function calcSize() {
+  const f = $("t-size"), h = held(f.elements.asset.value);
+  live(f, "entry", h?.price); live(f, "stop", h?.risk); live(f, "target", h?.reclaim);
+  const cap = val(f, "cap"), risk = val(f, "risk") / 100, en = val(f, "entry"), st = val(f, "stop"), tg = val(f, "target");
+  if (!(cap > 0 && risk > 0 && en > 0 && st > 0) || en === st) return out(f, none("Isi modal, risiko, entry, dan stop."));
+  if (st > en) return out(f, none("Stop harus di bawah entry. Kalkulator ini buat posisi beli."));
+  const dist = (en - st) / en, size = (cap * risk) / dist, used = Math.min(size, cap), loss = used * dist, rr = tg > en ? (tg - en) / (en - st) : NaN, dd = 1 - Math.pow(1 - loss / cap, 5);
+  out(f, '<span class="big">' + usd(used) + "</span>" + sub(n(used / en, 5) + " " + esc(f.elements.asset.value) + ", " + n((used / cap) * 100, 0) + "% modal") + '<div style="margin-top:8px"></div>' + kv("Rugi kalau kena stop", usd(-loss) + " (stop -" + n(dist * 100, 1) + "%)") +
+    kv("Untung per risiko", ok(rr) ? n(rr, 1) + "×" : "–", rr >= 2 ? "up" : rr < 1.5 ? "warn" : "") + kv("Win rate minimal impas", ok(rr) ? n(100 / (1 + rr), 0) + "%" : "–") + kv("Rugi 5× beruntun", "-" + n(dd * 100, 1) + "%, butuh +" + n((dd / (1 - dd)) * 100, 1) + "%") +
+    (size > cap ? "<p>Hitungan risiko minta " + usd(size) + ", tapi dibatasi sebesar modal lo.</p>" : "") + (ok(rr) && rr < 1.5 ? '<p class="warn"><b>Target kurang jauh dibanding stop. Tunggu entry lebih rendah.</b></p>' : ""));
+}
+function calc() { if (!data) return; calcDca(); calcRange(); calcSize(); }
+for (const id of FORMS) {
+  $(id).onsubmit = (e) => e.preventDefault();
+  $(id).oninput = (e) => {
+    const f = $(id);
+    if (e.target.name === "asset") for (const el of f.elements) if (["fund", "now", "qty", "avg", "vol", "entry", "stop", "target"].includes(el.name)) el.value = "";
+    const all = store.get("wire-tools", {});
+    for (const el of f.elements) if (el.name) all[id + "." + el.name] = el.value;
+    store.set("wire-tools", all); calc();
+  };
+}
+
+/* ---------- Perintah ---------- */
+const plain = (x, full) => {
+  const h = x.hub, s = h.stance, ex = DATA?.conclusions?.executive;
+  const L = ["# The Wire, " + clock(x.generated_at), "", ...(ex ? [ex.posture + ". " + ex.headline, ""] : []), "Makro: " + s.label + " (skor " + s.score + "). " + s.headline, "", "## Perlu dicek", ...h.actions.map((a) => "- [" + a.severity + "] " + a.title + ". " + a.why + (a.do ? " " + a.do : "")), "", "## Posisi", ...h.holdings.map((r) => "- " + r.symbol + " " + usd(r.price) + " (" + pct(r.change_24h) + " 24 jam), " + r.where + (r.mult == null ? "" : ", " + multText(r)))];
+  if (full) L.push("", "## Playbook", ...(ex?.playbook || []).map((p) => "- " + p.label + ": " + p.text), "", "## Pendorong", ...h.drivers.map((r) => "- " + r.name + ": " + (r.value ?? "–") + ", " + r.read), "", "## Analisa", ...h.reads.map((r) => "- " + r.title + ". " + r.text), "", "## LP", "- " + (h.lp.range || "–"), ...h.venues.map((v) => "- " + v.name + ": " + v.status + (v.headline_only ? " (cuma dari headline)" : "")), "", "## Berita", ...mine().slice(0, 8).map((r) => "- " + r.title + " (" + r.sources.join(", ") + ")"), "", "## Kualitas data", ...h.checks.map((c) => "- " + c.name + ": " + c.status + ". " + c.detail));
+  return L.join("\n");
+};
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    /* http lewat Tailscale bukan secure context, jadi clipboard API nggak ada. */
+    const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;top:0;opacity:0"; document.body.append(t); t.select();
+    const done = document.execCommand("copy"); t.remove(); if (!done) { toast("Browser menolak akses clipboard"); return false; }
   }
+  toast("Tersalin"); return true;
+}
+const run = { context: () => data ? copy(plain(data, true)) : toast("Data belum siap"), digest: () => data ? copy(plain(data, false)) : toast("Data belum siap") };
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) run[b.dataset.do]?.(); });
+const jump = (tab, id) => () => goTab(tab, id);
+const COMMANDS = [
+  ...[...document.querySelectorAll("[data-tab]")].map((a, i) => [a.textContent, String(i + 1), jump(a.dataset.tab)]),
+  ["Stress test portofolio", "tool", jump("tools", "sec-harness")], ["Simulasi harta lo (SIM)", "terminal", () => Term.go("SIM")], ["Asimetri, batas rugi dan target (ASIM)", "terminal", () => Term.go("ASIM")], ["Aliran dana (FLOW)", "terminal", () => Term.go("FLOW")], ["LP lawan HODL (LPH)", "terminal", () => Term.go("LPH")], ["Rotasi aset (RRG)", "terminal", () => Term.go("RRG")], ["Hitung tranche DCA", "tool", jump("tools", "t-dca")], ["Uji range LP", "tool", jump("tools", "t-range")], ["Hitung ukuran posisi", "tool", jump("tools", "t-size")],
+  ["Scanner pool", "LP", jump("lp", "sec-lp")], ["Venue safety", "LP", jump("lp", "sec-venue-safety")], ["Forex Factory", "makro", jump("makro", "sec-macro")], ["Arus ETF BTC", "makro", jump("makro", "sec-etf")], ["NVDA & earnings", "aset", jump("aset", "sec-stocks")],
+  ["Tambah catalyst", "aksi", () => openModal("catModal")], ["Salin konteks buat agent", "aksi", run.context], ["Salin ringkasan pendek", "aksi", run.digest], ["Refresh semua data", "aksi", () => triggerRefresh()], ["Kirim ringkasan ke Telegram", "aksi", () => testTelegram()], ["Ganti tema", "aksi", () => toggleTheme()],
+  ["Pengaturan", "buka", () => openModal("settingsModal")], ["Chart workstation", "buka", () => (location.href = "/dashboard")], ["LP Pulse", "buka", () => (location.href = "/lp-pulse")],
+];
+let picked = 0, hits = [];
+function commands() {
+  const t = $("q").value.trim().toLowerCase(); hits = [...Term.suggest(t), ...COMMANDS.filter((c) => c[0].toLowerCase().includes(t)), ...Term.lookup($("q").value)]; picked = Math.max(0, Math.min(picked, hits.length - 1));
+  $("cmds").innerHTML = hits.map((c, i) => '<button type="button" data-i="' + i + '" class="' + (i === picked ? "on" : "") + '"><span>' + esc(c[0]) + "</span><small>" + esc(c[1]) + "</small></button>").join("") || none("Nggak ketemu.");
+  $("cmds").children[picked]?.scrollIntoView?.({ block: "nearest" });
+}
+const choose = (i) => { const c = hits[i]; if (c) { $("palette").close(); c[2](); } };
+const openPalette = () => { $("q").value = ""; picked = 0; $("palette").showModal(); commands(); };
+$("find").onclick = openPalette;
+$("q").oninput = () => { picked = 0; commands(); };
+$("palette").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) choose(+b.dataset.i); else if (e.target === $("palette")) $("palette").close(); };
+$("palette").onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); picked = (picked + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % (hits.length || 1); commands(); }
+  else if (e.key === "Enter" && e.target === $("q")) { e.preventDefault(); choose(picked); }
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+  if (STATIC_MODE || document.querySelector(".modal-backdrop.open")) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!$("palette").open) openPalette(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey || $("palette").open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === "/") { e.preventDefault(); openPalette(); }
+  const tab = document.querySelectorAll("[data-tab]")[+e.key - 1]; if (tab && /^[1-9]$/.test(e.key)) location.hash = tab.dataset.tab;
+});
+
+/* ---------- Sistem ---------- */
+async function system() {
   try {
-    if (force) {
-      const ack = await fetch("/api/wire/refresh", { method: "POST" });
-      if (!ack.ok) throw Error("refresh_failed");
-    }
-    const response = await fetch("/api/wire", { cache: "no-store" });
-    if (!response.ok) throw Error("fetch_failed");
-    const x = await response.json();
-    if (ticket !== seq) return;
-    if (
-      !data ||
-      x.generated_at !== data.generated_at ||
-      x.refreshing !== data.refreshing ||
-      x.health.live !== data.health.live ||
-      x.health.unavailable !== data.health.unavailable ||
-      $("notice").classList.contains("is-error")
-    )
-      render(x);
-    if (x.refreshing) delay = 2500;
-  } catch {
-    $("refresh").textContent = "Refresh";
-    $("refresh").setAttribute("aria-busy", "false");
-    setNotice("Live refresh failed. Showing the last received edition.", true, true);
-  } finally {
-    if (ticket === seq) timer = setTimeout(() => load(), delay);
-  }
+    const list = (await (await grab("/api/wire/services", {}, 15000)).json()).services;
+    put("services", list.map((s) => '<div class="svc"><span><b>' + esc(s.name) + "</b><br><small>" + esc(s.role) + ", port " + esc(s.port) + "</small></span>" + (s.up ? '<a class="btn" target="_blank" rel="noopener" href="http://' + esc(location.hostname) + ":" + esc(s.port) + '">Buka →</a>' : badge("MATI")) + "</div>").join(""));
+  } catch { put("services", none("Status aplikasi gagal dibaca.")); }
+  try {
+    const a = await (await grab("/api/widget/agy", {}, 15000)).json();
+    put("agy", a.available ? kv("Update terakhir", ok(a.age_min) ? a.age_min + " menit lalu" : "–") + kv("Sesi jalan", n(a.counts?.running, 0)) + kv("Butuh perhatian", n(a.counts?.needsAttention, 0), a.counts?.needsAttention ? "warn" : "") + (a.tasks ? kv("Task terbuka", n(a.tasks.open, 0)) : "") + (a.health?.banner ? kv("Kondisi", a.health.banner) : "") : none("Belum ada data dari agy-office di mesin ini."));
+  } catch { put("agy", none("Status agent gagal dibaca.")); }
+  try {
+    const h = Object.entries((await (await grab("/api/term/health", {}, 15000)).json()).sources);
+    put("termsrc", h.length ? h.map(([k, v]) => '<div class="svc"><span><b>' + esc(k) + "</b><br><small>" + (v.ok_at ? "berhasil " + esc(ago(v.ok_at)) + (ok(v.ms) ? ", " + v.ms + " ms" : "") : "belum pernah berhasil") + "</small></span>" + badge(v.error ? v.error : "LIVE", v.error ? "amber" : "green") + "</div>").join("") : none("Belum ada yang ditarik. Buka tab Terminal dulu."));
+  } catch { put("termsrc", none("Status sumber terminal gagal dibaca.")); }
 }
-$("refresh").onclick = () => load(true);
-load();
-</script></body></html>"""
+
+let timer, seq = 0;
+async function load() {
+  if (STATIC_MODE) return;
+  const ticket = ++seq; clearTimeout(timer); let delay = 30000;
+  try {
+    const r = await grab("/api/wire"); if (!r.ok) throw Error();
+    const x = await r.json(); if (ticket !== seq) return;
+    render(x); if (x.refreshing || !x.hub.ready) delay = 2500;
+  } catch (e) {
+    if (ticket === seq) $("notice").textContent = data ? "Server nggak menjawab. Yang tampil adalah data terakhir." : "Server belum menjawab. Dicoba lagi sebentar.";
+  } finally { if (ticket === seq) timer = setTimeout(load, document.hidden ? 300000 : delay); }
+}
+async function refresh() { const r = await grab("/api/wire/refresh", { method: "POST" }); if (r.ok) await load(); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+const holding = (s) => data?.hub.holdings.find((h) => h.symbol === s), coin = (s) => data?.market.coins?.find((c) => c.symbol === s.toUpperCase());
+const newsOf = (s) => (data?.news || []).filter((r) => r.assets.includes(s) || (r.mine || []).includes("Posisi " + s));
+const headlines = (q) => { const k = q.toLowerCase(); return (data?.news || []).filter((r) => (" " + r.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ").includes(" " + k + " ")); };
+const forget = (prefix) => Object.keys(drawn).forEach((k) => k.startsWith(prefix) && delete drawn[k]);
+return { ui: { forget, usd, money, pct, n, sign, badge, table, none, head, ago, put, story, copy }, holding, coin, news: newsOf, headlines, recalc: calc, quoteIdr: () => data?.tape?.USDIDR?.value, load, refresh, system, toast, series, quote: (k) => data?.tape[k], redraw: () => { if (data) render(data); } };
+})();
+"""

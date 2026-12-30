@@ -64,6 +64,49 @@ Halaman *always-on* bergaya editorial *Week Ahead* yang otomatis memperbarui dat
   ./deploy/install_briefing_launchd.sh            # pasang + hidupkan 24/7 (bind 0.0.0.0:8800)
   ./deploy/install_briefing_launchd.sh --remove   # copot
   ```
+- **Kalau ada data yang belum kebaca:** halaman tetap tampil dengan sisanya, bagian yang gagal disebut di banner dan dicoba lagi otomatis (10 detik, lalu makin jarang sampai 15 menit). Setelah restart, data terakhir tampil duluan. Kalau tab Sistem bilang folder ditahan macOS, klik **Allow** di layar Mac mini-nya atau isi path folder di Pengaturan. Rinciannya di `logs/briefing.log`.
+- **Halaman utama = The Wire (`/`):** desk dan Wire jadi satu halaman, dibagi per tab: Hari Ini (tindakan, playbook,
+  neraca makro, posisi, analisa), Terminal, Aset, IHSG, Makro & ETF, LP, Berita, Tools (stress test, tranche DCA, uji range LP,
+  ukuran posisi), Sistem (kualitas data dan status aplikasi lain). Mode **Full Desk** nampilin semuanya dalam satu scroll,
+  **Week Card** versi ringkas. `/wire` dan `/desk` membuka halaman yang sama.
+  Tekan `/` buat cari perintah, `1` sampai `9` buat pindah tab. Pengaturan ada di tombol ⚙.
+  Skor makro cuma rangkuman arah, belum di-backtest, dan nggak mengubah aturan DCA v2.
+  Tab Makro juga nampilin berapa persen dari 200 koin terbesar yang naik, sektor terkuat dan terlemah, dan koin yang turun jauh
+  tapi mulai naik. Tab LP nampilin bunga stablecoin per tingkat risiko, fee protokol 7 hari, dan protokol yang dananya naik.
+  Semuanya bacaan dari CoinGecko dan DefiLlama, bukan sinyal.
+  Lihat dengan data contoh: `python3 scripts/check_wire_layout.py --serve 8811`.
+- **Tab Terminal (gaya Bloomberg, khusus kripto):** ketik kode di baris perintah atau lewat `/`.
+  `HYPE` atau `BTC 4h` buka layar aset (candle dengan zona DCA, order book, funding, OI, long/short, fundamental, opsi, berita),
+  `FUND` funding Hyperliquid lawan Binance dan Bybit, `OPT ETH` opsi Deribit, `LIQ` likuidasi OKX 24 jam.
+  `CARI` nyari koin, token, atau alamat kontrak apa pun di CoinGecko dan DexScreener, plus berita yang nyebut namanya. Nama yang
+  bukan kode langsung dicari juga, jadi cukup ketik misalnya `pepe`. Semuanya jalan tanpa Claude atau AI lain.
+  Bisa dibuka langsung lewat link, contoh `http://localhost:8800/#go/HYPE/4h`. Semua sumber gratis tanpa API key.
+  `PORT` portofolio lo: isi wallet Hyperliquid (cukup alamat publik, read-only) digabung catatan manual buat koin di tempat lain.
+  Isinya total nilai, P&L, modal rata-rata, jarak likuidasi, dan funding. Modal rata-rata juga muncul di chart aset, kalkulator DCA,
+  dan stress test. Semua disimpan di `data/monitor.db` lokal. Halaman ini nggak pakai password, jadi siapa pun yang bisa buka
+  port `8800` di jaringan lo bisa lihat angkanya.
+  `FED` peluang keputusan tiap rapat (Polymarket) dicek silang dengan kontrak Fed Funds, `YLD` kurva yield resmi US Treasury plus
+  yield riil, `CORR` korelasi harian kripto, saham, emas, dolar, dan yield, lengkap dengan sumbangan risiko tiap koin di PORT.
+  `FLOW` duit lagi masuk ke kripto atau ke tempat lain: suplai stablecoin, ETF BTC spot, posisi manajer aset di CME, dan uang yang
+  beneran masuk ke ETF sektor saham, emas, obligasi, dan kas. Status kripto butuh minimal dua sumber yang sepakat.
+  `RRG` siapa yang lagi kuat dibanding S&P 500, BTC, atau kas dolar. `FLOW` dan `RRG` nampilin hasil ujinya sendiri: dua-duanya
+  gambaran keadaan sekarang, belum ada yang kebukti bisa nebak harga.
+  `SIM -30,5` harta lo kalau BTC turun 30% dan dolar naik 5% terhadap rupiah, atau ulangi kejadian asli kayak Maret 2020.
+  Isinya dari PORT, ditambah rupiah, saham, dan LP yang lo catat di layarnya (disimpan lokal).
+  `ASIM` berapa yang boleh dibeli di BTC, HYPE, atau NVDA kalau rugi maksimalnya sudah ditentukan, plus batas rugi, target, dan
+  peluang realistisnya. Taruhan yang dicatat dipantau tiap 5 menit dan dikabarin lewat Telegram waktu kena. Angkanya dari
+  `scripts/asym_study.py`, bisa dihitung ulang kapan aja (sekitar 10 detik, tanpa API key). Gantiin meteran Priced-In yang lama.
+  `LPH` hasil LP lo dibanding kalau tokennya didiemin, dari posisi yang sudah ditutup. Wallet diisi di Pengaturan.
+  Bacaannya pakai aturan tetap yang belum di-backtest, dan nggak mengubah aturan DCA v2.
+  Likuidasi cuma dari OKX, jadi bukan total pasar. Dari shell atau agent:
+  ```bash
+  python3 -m cryptomonitor term HYPE          # teks siap baca; tambah --json buat data lengkap
+  python3 -m cryptomonitor term PORT          # portofolio, tanpa alamat wallet
+  python3 -m cryptomonitor term SIM -30,5     # simulasi harta lo
+  python3 -m cryptomonitor term ASIM          # batas rugi, target, dan peluang
+  python3 -m cryptomonitor term check         # tes langsung semua sumber, exit 1 kalau ada yang gagal
+  ```
+  Chart memakai [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0), disimpan di `cryptomonitor/static/`.
 - **Widget iPhone (Scriptable):** `ios/LP Desk Vital.js` (Morning Card + Catalyst & Signal + IHSG Watch) dan
   `ios/AGY Office.js` (status agent), feed `/api/widget/desk` & `/api/widget/agy`. Panduan: [`ios/README.md`](ios/README.md).
 
