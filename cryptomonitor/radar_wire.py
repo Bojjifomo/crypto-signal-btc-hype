@@ -688,24 +688,33 @@ def desk_data(s, pulse, farmer):
 def morning(tape, d):
     evidence = []
 
-    def fact(k, v, unit="", src="desk", ts=None, stale=False):
+    def fact(k, v, unit="", src="desk", ts=None, stale=False, signed=False):
         if v is None:
-            return "—"
+            return "–"
         evidence.append(
             dict(metric=k, value=v, source=src, as_of=ts or d["as_of"], stale=stale)
         )
-        fmt = f"{v:,d}" if (not unit and isinstance(v, int) and not isinstance(v, bool)) else f"{v:,.2f}"
+        if not unit and isinstance(v, int) and not isinstance(v, bool):
+            fmt = f"{v:+,d}" if signed else f"{v:,d}"
+        else:
+            fmt = f"{v:+,.2f}" if signed else f"{v:,.2f}"
         return f"{fmt}{unit}" + (" (stale)" if stale else "")
 
-    def quote_text(k, key="value"):
+    def quote_text(k, key="value", signed=False):
         q = tape[k] or {}
         return fact(
-            k, q.get(key), "%", q.get("source"), q.get("as_of"), q.get("stale", False)
+            k,
+            q.get(key),
+            "%",
+            q.get("source"),
+            q.get("as_of"),
+            q.get("stale", False),
+            signed=signed,
         )
 
-    price = quote_text("BTC", "change_pct")
-    flow = quote_text("STABLE_7D")
-    funding = quote_text("HL_BTC_FUNDING")
+    price = quote_text("BTC", "change_pct", signed=True)
+    flow = quote_text("STABLE_7D", signed=True)
+    funding = quote_text("HL_BTC_FUNDING", signed=True)
     y = quote_text("TNX") if tape["TNX"] else fact("10Y", d["bond"]["yield_10y"], "%")
     mult = " · ".join(
         k + " " + fact(k + " DCA", a["multiplier"], "×") for k, a in d["dca"].items()
@@ -724,27 +733,27 @@ def morning(tape, d):
     f = (tape["STABLE_7D"] or {}).get("value")
     apr = (tape["HL_BTC_FUNDING"] or {}).get("value")
     if p is None or f is None:
-        headline = "Awaiting price and liquidity confirmation"
+        headline = "Syncing live BTC price and stablecoin flows"
     elif p * f < 0:
-        headline = (
-            f"Bitcoin and liquidity diverge: {price} in a day vs {flow} in a week"
-        )
+        headline = f"BTC {price} (24h) diverges from {flow} stablecoin flow (7d)"
+    elif f >= 0:
+        headline = f"BTC {price} (24h) backed by {flow} stablecoin inflow (7d)"
     else:
-        headline = f"Bitcoin {price} in a day. Stablecoin supply {flow} in a week."
+        headline = f"BTC {price} (24h) tracks {flow} stablecoin outflow (7d)"
     return dict(
         headline=headline,
         bullets=[
-            f"US 10Y {y} · {d['bond']['regime'] or 'Bond regime pending'} · Stable supply 7d {flow}",
-            f"BTC funding APR {funding} · LP {d['lp']['mode'] or 'pending'}"
+            f"US 10Y {y} · {d['bond']['regime'] or 'Bond regime pending'} · Stables 7d {flow}",
+            f"BTC funding {funding} APR · LP {d['lp']['mode'] or 'pending'}"
             + (" · " + pulse if pulse else ""),
             f"DCA {mult} · {d['venue_status'] or 'Venue check pending'} · Farmer alerts {count}",
         ],
         regime=dict(
-            bull=f"Supply expansion {flow}" if f is not None and f > 0 else None,
+            bull=f"Stablecoin inflow {flow} (7d)" if f is not None and f > 0 else None,
             base=f"BTC 24h {price}" if p is not None else None,
-            bear=f"Liquidity drain {flow}"
+            bear=f"Stablecoin outflow {flow} (7d)"
             if f is not None and f < 0
-            else f"Long carry {funding}"
+            else f"Long carry {funding} APR"
             if apr is not None and apr > 0
             else None,
         ),
