@@ -63,7 +63,7 @@ TERM_TAB = """
   <section class="card">
     <div class="card-head"><div class="card-kicker"><span class="dot dot-green"></span> TERMINAL</div><div class="card-meta" id="term-age"></div></div>
     <div class="cmdbar">
-      <form id="term-form"><input class="inp" id="term-in" list="term-list" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HYPE, BTC 4h, PORT, atau cari koin dan kontrak apa pun" aria-label="Kode terminal"><datalist id="term-list"></datalist></form>
+      <form id="term-form"><input class="inp" id="term-in" list="term-list" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Kode, koin, atau kontrak" aria-label="Kode terminal"><datalist id="term-list"></datalist></form>
       <button class="btn" data-go="BTC">BTC</button><button class="btn" data-go="HYPE">HYPE</button><button class="btn" data-go="SOL">SOL</button><button class="btn" data-go="ETH">ETH</button>
       <button class="btn" data-go="PORT" title="Portofolio dan P&amp;L lo">PORT</button><button class="btn" data-go="FUND" title="Funding antar bursa">FUND</button><button class="btn" data-go="OPT" title="Opsi Deribit">OPT</button><button class="btn" data-go="LIQ" title="Likuidasi OKX">LIQ</button>
       <button class="btn" data-go="FED" title="Peluang keputusan The Fed">FED</button><button class="btn" data-go="YLD" title="Yield US Treasury">YLD</button><button class="btn" data-go="CORR" title="Korelasi antar aset">CORR</button>
